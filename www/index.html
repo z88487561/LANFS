@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LANFS</title>
+<style>
+  :root {
+    --bg: #eef0ec; --surface: #fbfbf9; --ink: #1b2220; --muted: #66706b; --line: #d9ddd7;
+    --accent: #0f6b5b; --accent-ink: #fff; --danger: #b3261e; --warn-bg: #f6ecd2; --warn-ink: #5c4300;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121715; --surface: #1a201e; --ink: #e7ece9; --muted: #8e9a94; --line: #2a3330;
+      --accent: #4fc4a8; --accent-ink: #0b1411; --danger: #f2877f; --warn-bg: #3a3118; --warn-ink: #f0d98c;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Noto Sans TC", "PingFang TC", sans-serif;
+    padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+    max-width: 34rem; margin: 0 auto;
+  }
+  h1 { font-size: 1.05rem; font-weight: 600; margin: 0 0 1.5rem; color: var(--muted); }
+  .state { font-size: 2.1rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; margin: 0 0 .35rem; }
+  .state.on { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 1.25rem; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: .85rem 1.25rem;
+    background: var(--accent); color: var(--accent-ink); width: 100%; cursor: pointer;
+  }
+  button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button.small { width: auto; padding: .4rem .8rem; font-size: .875rem; border-radius: 8px; }
+  button:disabled { opacity: .5; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; margin-top: 1rem; }
+  .card h2 { font-size: .95rem; margin: 0 0 .5rem; }
+  .notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: .8rem 1rem; margin-top: 1rem; font-size: .9rem; }
+  .error { color: var(--danger); margin-top: .75rem; font-size: .9rem; }
+
+  .url { display: flex; gap: .6rem; align-items: center; padding: .65rem 0; border-top: 1px solid var(--line); }
+  .url:first-of-type { border-top: 0; }
+  .url .txt { flex: 1; min-width: 0; }
+  .url code { display: block; font: .85rem/1.35 ui-monospace, Menlo, monospace; word-break: break-all; }
+  .url .tag { color: var(--muted); font-size: .8125rem; }
+  .url .actions { display: flex; gap: .4rem; }
+  .qr { display: flex; gap: .75rem; align-items: center; padding: .5rem 0 .75rem; }
+  .qr img { width: 9rem; height: 9rem; background: #fff; image-rendering: pixelated; }
+  .traffic { color: var(--muted); font-size: .8125rem; margin-top: .75rem; }
+
+  .row { display: flex; align-items: center; gap: .75rem; }
+  .row label { flex: 1; }
+  input[type=number] { font: inherit; width: 6.5rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); text-align: right; }
+  .meta { color: var(--muted); font-size: .85rem; margin-top: .6rem; word-break: break-all; }
+  ol { margin: .25rem 0 0; padding-left: 1.25rem; color: var(--muted); font-size: .9rem; }
+  .hidden { display: none; }
+  input[type=checkbox] { width: 1.35rem; height: 1.35rem; accent-color: var(--accent); flex: none; }
+  .danger { color: var(--danger); }
+</style>
+</head>
+<body>
+  <h1>LANFS</h1>
+
+  <p class="state" id="state">讀取中…</p>
+  <p class="sub" id="sub"></p>
+
+  <button id="main" disabled>啟動伺服器</button>
+  <div class="error hidden" id="error"></div>
+
+  <div class="notice hidden" id="needAccess">
+    <div id="needText">需要先授權檔案存取，才能分享手機裡的檔案。</div>
+    <div style="margin-top:.6rem"><button class="secondary small" id="grant">授權</button></div>
+  </div>
+
+  <div class="card hidden" id="urlCard">
+    <h2>在電腦瀏覽器開啟其中一個網址</h2>
+    <div id="urls"></div>
+    <div class="traffic" id="traffic">流量統計讀取中…</div>
+    <ol>
+      <li>電腦先連上這支手機的熱點（或同一個 Wi-Fi）</li>
+      <li>複製完整網址（含 <code>?t=</code> 後面的連線碼）貼到電腦瀏覽器</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>設定</h2>
+    <div class="row">
+      <label for="port">埠號</label>
+      <input id="port" type="number" min="1024" max="65535" value="8080" inputmode="numeric">
+    </div>
+    <div class="meta" id="root"></div>
+    <div class="row" style="margin-top:.8rem">
+      <label>連線碼變更後，舊網址會失效</label>
+      <button class="secondary small" id="regen">重新產生</button>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label for="writable">允許電腦修改檔案（上傳、改名、刪除）</label>
+      <input id="writable" type="checkbox">
+    </div>
+    <div class="meta danger hidden" id="writeWarn">開啟後，任何拿到連線網址的人都能刪除或覆蓋手機檔案，刪除後無法復原。</div>
+  </div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  if (!native) {
+    $('state').textContent = '請在 App 內開啟';
+    $('sub').textContent = '這個畫面需要 Android App 才能啟動伺服器。';
+    return;
+  }
+  var FileServer = window.Capacitor.Plugins && window.Capacitor.Plugins.FileServer;
+  if (!FileServer) {
+    $('state').textContent = 'App 外掛未載入';
+    $('sub').textContent = '請重新建置或更新 LANFS App。';
+    return;
+  }
+  var status = null, busy = false, writableSynced = false;
+
+  var KIND = { hotspot: '可能是熱點', wifi: 'Wi-Fi', usb: 'USB 網路共享', ethernet: '有線網路', other: '其他網路' };
+
+  function showError(msg) {
+    var e = $('error');
+    e.textContent = msg || '';
+    e.classList.toggle('hidden', !msg);
+  }
+
+  function copy(text, btn) {
+    function done() { var t = btn.textContent; btn.textContent = '已複製'; setTimeout(function () { btn.textContent = t; }, 1200); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta);
+      ta.select(); try { document.execCommand('copy'); done(); } catch (e) {} document.body.removeChild(ta);
+    }
+  }
+
+  function render() {
+    var s = status; if (!s) return;
+    var on = s.running;
+    $('state').textContent = on ? '執行中' : '已停止';
+    $('state').className = 'state' + (on ? ' on' : '');
+    $('sub').textContent = on
+      ? (s.readOnly ? '電腦現在可以瀏覽並下載手機裡的檔案。' : '電腦現在可以瀏覽、下載，也能上傳、改名、刪除手機裡的檔案。')
+      : '啟動後，電腦就能用瀏覽器查看手機檔案。';
+
+    var main = $('main');
+    main.textContent = on ? '停止伺服器' : '啟動伺服器';
+    main.className = on ? 'secondary' : '';
+    main.disabled = busy || (!on && !s.storageGranted);
+
+    var needAccess = !s.storageGranted;
+    $('needAccess').classList.toggle('hidden', !needAccess);
+    $('urlCard').classList.toggle('hidden', !on);
+    $('port').disabled = on;
+    $('regen').disabled = on;
+    $('writable').disabled = on;
+    if (on || !writableSynced) { $('writable').checked = !s.readOnly; writableSynced = true; }
+    $('writeWarn').classList.toggle('hidden', !$('writable').checked);
+    if (document.activeElement !== $('port')) $('port').value = s.port;
+    $('root').textContent = '分享範圍：' + s.root;
+
+    if (!s.notificationGranted && on) {
+      showError('通知權限未開啟：伺服器仍在執行，但狀態通知不會顯示。');
+    }
+
+    var box = $('urls'); box.textContent = '';
+    if (on) {
+      if (!s.urls.length) {
+        var none = document.createElement('div'); none.className = 'meta';
+        none.textContent = '找不到可用的網路。請先開啟熱點或連上 Wi-Fi，再重新啟動。';
+        box.appendChild(none);
+      }
+      s.urls.forEach(function (u) {
+        var row = document.createElement('div'); row.className = 'url';
+        var txt = document.createElement('div'); txt.className = 'txt';
+        var code = document.createElement('code'); code.textContent = u.url;
+        var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = (KIND[u.kind] || '網路') + '（' + u.iface + '）';
+        txt.appendChild(code); txt.appendChild(tag);
+        var b = document.createElement('button'); b.className = 'secondary small'; b.textContent = '複製';
+        b.addEventListener('click', function () { copy(u.url, b); });
+        var actions = document.createElement('div'); actions.className = 'actions';
+        var qrButton = document.createElement('button'); qrButton.className = 'secondary small'; qrButton.textContent = 'QR';
+        var qr = document.createElement('div'); qr.className = 'qr hidden';
+        var image = document.createElement('img'); image.alt = '連線網址 QR Code';
+        var warning = document.createElement('span'); warning.className = 'tag'; warning.textContent = 'QR 含連線碼，請勿分享給不信任的人。';
+        qr.appendChild(image); qr.appendChild(warning);
+        qrButton.addEventListener('click', function () {
+          if (!qr.classList.contains('hidden')) { qr.classList.add('hidden'); return; }
+          qrButton.disabled = true;
+          FileServer.generateQrCode({ text: u.url }).then(function (result) {
+            image.src = result.dataUrl;
+            qr.classList.remove('hidden');
+          }).catch(function (e) {
+            showError(String(e.message || e));
+          }).then(function () { qrButton.disabled = false; });
+        });
+        actions.appendChild(qrButton); actions.appendChild(b);
+        row.appendChild(txt); row.appendChild(actions);
+        box.appendChild(row);
+        box.appendChild(qr);
+      });
+    }
+  }
+
+  var trafficTimer = null;
+  var lastTraffic = null;
+  function refreshTraffic() {
+    if (!status || !status.running) {
+      $('traffic').textContent = '伺服器停止時不統計流量。';
+      lastTraffic = null;
+      return;
+    }
+    FileServer.getTrafficStatus().then(function (s) {
+      var now = Date.now(), downRate = 0, upRate = 0;
+      if (lastTraffic && now > lastTraffic.time) {
+        var seconds = (now - lastTraffic.time) / 1000;
+        downRate = Math.max(0, s.sentBytes - lastTraffic.sent) / seconds;
+        upRate = Math.max(0, s.receivedBytes - lastTraffic.received) / seconds;
+      }
+      lastTraffic = { time: now, sent: s.sentBytes, received: s.receivedBytes };
+      $('traffic').textContent = '連線 ' + s.connections + ' 個 · 手機傳出 ' + fmtBytes(s.sentBytes) +
+        '（' + fmtBytes(downRate) + '/s）· 手機收到 ' + fmtBytes(s.receivedBytes) + '（' + fmtBytes(upRate) + '/s）';
+    }).catch(function (e) {
+      $('traffic').textContent = '流量統計讀取失敗：' + String(e.message || e);
+    });
+  }
+
+  function fmtBytes(value) {
+    if (!value) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, n = value;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + units[i];
+  }
+
+  function refresh() {
+    return FileServer.getStatus().then(function (s) { status = s; render(); refreshTraffic(); }).catch(function (e) { showError(String(e.message || e)); });
+  }
+
+  $('main').addEventListener('click', function () {
+    if (!status || busy) return;
+    busy = true; showError(''); render();
+    var p;
+    if (status.running) p = FileServer.stop();
+    else {
+      var port = parseInt($('port').value, 10);
+      p = FileServer.start({ port: port, readOnly: !$('writable').checked });
+    }
+    p.then(function (s) { status = s; })
+     .catch(function (e) { showError(String(e.message || e)); return FileServer.getStatus().then(function (s) { status = s; }); })
+     .then(function () { busy = false; render(); });
+  });
+
+  $('grant').addEventListener('click', function () {
+    showError('');
+    FileServer.requestAccess().then(function (s) {
+      status = s; render();
+      if (s.openedSettings) {
+        $('needText').textContent = '請在打開的系統設定中，允許「LANFS」存取所有檔案，然後回到這裡。';
+      }
+    }).catch(function (e) { showError(String(e.message || e)); });
+  });
+
+  $('writable').addEventListener('change', function () {
+    $('writeWarn').classList.toggle('hidden', !this.checked);
+  });
+
+  $('regen').addEventListener('click', function () {
+    FileServer.regenerateToken().then(function (s) { status = s; render(); })
+      .catch(function (e) { showError(String(e.message || e)); });
+  });
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  trafficTimer = setInterval(function () { if (!document.hidden) refreshTraffic(); }, 2000);
+  refresh();
+})();
+</script>
+</body>
+</html>
