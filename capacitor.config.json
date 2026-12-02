@@ -1,5 +1,5 @@
 {
-  "appId": "com.k.phonefileserver",
-  "appName": "手機檔案伺服器",
+  "appId": "com.k.LANFS",
+  "appName": "LANFS",
   "webDir": "www"
 }

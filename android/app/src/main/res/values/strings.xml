@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">手機檔案伺服器</string>
-    <string name="title_activity_main">手機檔案伺服器</string>
-    <string name="package_name">com.k.phonefileserver</string>
-    <string name="custom_url_scheme">com.k.phonefileserver</string>
+    <string name="app_name">LANFS</string>
+    <string name="title_activity_main">LANFS</string>
+    <string name="package_name">com.k.LANFS</string>
+    <string name="custom_url_scheme">com.k.LANFS</string>
 </resources>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>手機檔案伺服器</title>
+<title>LANFS</title>
 <style>
   :root {
     --bg: #eef0ec; --surface: #fbfbf9; --ink: #1b2220; --muted: #66706b; --line: #d9ddd7;
@@ -59,7 +59,7 @@
 </style>
 </head>
 <body>
-  <h1>手機檔案伺服器</h1>
+  <h1>LANFS</h1>
 
   <p class="state" id="state">讀取中…</p>
   <p class="sub" id="sub"></p>
@@ -203,7 +203,7 @@
     FileServer.requestAccess().then(function (s) {
       status = s; render();
       if (s.openedSettings) {
-        $('needText').textContent = '請在打開的系統設定中，允許「手機檔案伺服器」存取所有檔案，然後回到這裡。';
+        $('needText').textContent = '請在打開的系統設定中，允許「LANFS」存取所有檔案，然後回到這裡。';
       }
     }).catch(function (e) { showError(String(e.message || e)); });
   });

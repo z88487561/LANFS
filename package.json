@@ -1,5 +1,5 @@
 {
-  "name": "phone-file-server",
+  "name": "lanfs",
   "version": "0.1.0",
   "private": true,
   "description": "Phone file server: manage Android files from a PC browser over WiFi/hotspot",
