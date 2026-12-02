@@ -165,13 +165,28 @@ public final class HttpServer {
             }
         }
 
+        public OutputStream beginChunked(int status, String contentType) throws IOException {
+            writeChunkedHead(status, contentType);
+            sent = true;
+            return new ChunkedOutputStream(out, this);
+        }
+
         private void writeHead(int status, String contentType, long length) throws IOException {
+            writeHead(status, contentType, length, false);
+        }
+
+        private void writeChunkedHead(int status, String contentType) throws IOException {
+            writeHead(status, contentType, 0, true);
+        }
+
+        private void writeHead(int status, String contentType, long length, boolean chunked) throws IOException {
             StringBuilder sb = new StringBuilder(256);
             sb.append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n");
             sb.append("Date: ").append(httpDate(System.currentTimeMillis())).append("\r\n");
             sb.append("Server: LANFS\r\n");
             if (contentType != null) sb.append("Content-Type: ").append(contentType).append("\r\n");
-            sb.append("Content-Length: ").append(length).append("\r\n");
+            if (chunked) sb.append("Transfer-Encoding: chunked\r\n");
+            else sb.append("Content-Length: ").append(length).append("\r\n");
             sb.append("Connection: ").append(keepAliveRequested ? "keep-alive" : "close").append("\r\n");
             sb.append("X-Content-Type-Options: nosniff\r\n");
             for (Map.Entry<String, String> h : headers.entrySet()) {
@@ -181,6 +196,79 @@ public final class HttpServer {
             sb.append("\r\n");
             out.write(sb.toString().getBytes(StandardCharsets.ISO_8859_1));
             sent = true;
+        }
+
+        private static final class ChunkedOutputStream extends OutputStream {
+            private static final int BUFFER_SIZE = 8192;
+            private final OutputStream out;
+            private final Response response;
+            private final byte[] buffer = new byte[BUFFER_SIZE];
+            private int count;
+            private boolean closed;
+
+            ChunkedOutputStream(OutputStream out, Response response) {
+                this.out = out;
+                this.response = response;
+            }
+
+            @Override
+            public void write(int value) throws IOException {
+                ensureOpen();
+                buffer[count++] = (byte) value;
+                if (count == buffer.length) writeChunk();
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) throws IOException {
+                ensureOpen();
+                while (length > 0) {
+                    int copied = Math.min(length, buffer.length - count);
+                    System.arraycopy(bytes, offset, buffer, count, copied);
+                    count += copied;
+                    offset += copied;
+                    length -= copied;
+                    if (count == buffer.length) writeChunk();
+                }
+            }
+
+            @Override
+            public void flush() throws IOException {
+                ensureOpen();
+                writeChunk();
+                out.flush();
+            }
+
+            @Override
+            public void close() throws IOException {
+                if (closed) return;
+                try {
+                    writeChunk();
+                    out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                    closed = true;
+                } catch (IOException e) {
+                    response.broken = true;
+                    throw e;
+                }
+            }
+
+            private void ensureOpen() throws IOException {
+                if (closed) throw new IOException("stream closed");
+            }
+
+            private void writeChunk() throws IOException {
+                if (count == 0) return;
+                try {
+                    out.write(Integer.toHexString(count).getBytes(StandardCharsets.US_ASCII));
+                    out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                    out.write(buffer, 0, count);
+                    out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                    count = 0;
+                } catch (IOException e) {
+                    response.broken = true;
+                    throw e;
+                }
+            }
         }
 
         private static String sanitize(String v) {
@@ -408,6 +496,15 @@ public final class HttpServer {
 
     private static Map<String, String> parseQuery(String raw) {
         Map<String, String> m = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : parseQueryValues(raw).entrySet()) {
+            List<String> values = e.getValue();
+            if (!values.isEmpty()) m.put(e.getKey(), values.get(values.size() - 1));
+        }
+        return m;
+    }
+
+    static Map<String, List<String>> parseQueryValues(String raw) {
+        Map<String, List<String>> m = new LinkedHashMap<>();
         if (raw.isEmpty()) return m;
         for (String pair : raw.split("&")) {
             if (pair.isEmpty()) continue;
@@ -415,7 +512,13 @@ public final class HttpServer {
             String k = eq < 0 ? pair : pair.substring(0, eq);
             String v = eq < 0 ? "" : pair.substring(eq + 1);
             try {
-                m.put(URLDecoder.decode(k, "UTF-8"), URLDecoder.decode(v, "UTF-8"));
+                String key = URLDecoder.decode(k, "UTF-8");
+                List<String> values = m.get(key);
+                if (values == null) {
+                    values = new ArrayList<>();
+                    m.put(key, values);
+                }
+                values.add(URLDecoder.decode(v, "UTF-8"));
             } catch (Exception ignored) {
                 // skip malformed pair
             }

@@ -1,9 +1,11 @@
 package com.k.phonefileserver.server;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
@@ -12,8 +14,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Routes: GET / (panel), GET /api/info, GET /api/list, GET /api/download, GET /api/thumb, GET /api/search.
@@ -39,6 +46,9 @@ public final class FileApi implements HttpServer.Handler {
 
     public static final String VERSION = "0.3.0";
     private static final String COOKIE = "pfs_t";
+    private static final int MAX_ARCHIVE_REQUEST_BYTES = 4_194_304;
+    private static final int MAX_ARCHIVE_ROOTS = 10000;
+    private static final int MAX_ARCHIVE_ENTRIES = 50000;
 
     private final File root;
     private final String rootCanonical;
@@ -63,6 +73,15 @@ public final class FileApi implements HttpServer.Handler {
 
     @Override
     public void handle(HttpServer.Request req, HttpServer.Response res) throws Exception {
+        if (req.method.equals("POST") && req.path.equals("/api/archive")) {
+            if (!authorized(req)) {
+                res.json(401, "{\"error\":\"unauthorized\"}");
+                return;
+            }
+            res.header("Cache-Control", "no-store");
+            archive(req, res);
+            return;
+        }
         if (!req.method.equals("GET") && !req.method.equals("HEAD")) {
             handleWrite(req, res);
             return;
@@ -276,6 +295,182 @@ public final class FileApi implements HttpServer.Handler {
             if (start > 0) in.getChannel().position(start);
             res.sendStream(status, type, in, count);
         }
+    }
+
+    private static final class ArchiveProblem extends Exception {
+        final int status;
+        final String code;
+
+        ArchiveProblem(int status, String code) {
+            super(code);
+            this.status = status;
+            this.code = code;
+        }
+    }
+
+    private static final class ArchiveEntry {
+        final File file;
+        final String name;
+
+        ArchiveEntry(File file, String name) {
+            this.file = file;
+            this.name = name;
+        }
+    }
+
+    private void archive(HttpServer.Request req, HttpServer.Response res) throws IOException {
+        String contentType = req.header("content-type");
+        if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded")) {
+            res.json(400, "{\"error\":\"bad_request\"}");
+            return;
+        }
+        if (req.contentLength <= 0) {
+            res.json(400, "{\"error\":\"bad_request\"}");
+            return;
+        }
+        if (req.contentLength > MAX_ARCHIVE_REQUEST_BYTES) {
+            res.json(413, "{\"error\":\"archive_too_large\"}");
+            return;
+        }
+
+        req.acceptBody();
+        ByteArrayOutputStream body = new ByteArrayOutputStream((int) req.contentLength);
+        byte[] buffer = new byte[8192];
+        long remaining = req.contentLength;
+        while (remaining > 0) {
+            int n = req.body.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+            if (n < 0) throw new IOException("archive request interrupted");
+            body.write(buffer, 0, n);
+            remaining -= n;
+        }
+
+        Map<String, List<String>> fields = HttpServer.parseQueryValues(new String(body.toByteArray(), StandardCharsets.UTF_8));
+        List<String> paths = fields.get("path");
+        List<String> bases = fields.get("base");
+        if (paths == null || paths.isEmpty() || bases == null || bases.isEmpty()) {
+            res.json(400, "{\"error\":\"bad_request\"}");
+            return;
+        }
+        if (paths.size() > MAX_ARCHIVE_ROOTS) {
+            res.json(413, "{\"error\":\"archive_too_large\"}");
+            return;
+        }
+
+        List<ArchiveEntry> entries;
+        File base = resolve(bases.get(bases.size() - 1));
+        try {
+            entries = collectArchiveEntries(base, paths);
+        } catch (ArchiveProblem e) {
+            res.json(e.status, "{\"error\":" + q(e.code) + "}");
+            return;
+        }
+
+        String filename = paths.size() == 1 && entries.get(0).file.isDirectory()
+                ? entries.get(0).file.getName() + ".zip"
+                : "LANFS-download.zip";
+        res.header("Content-Disposition", disposition(filename, false));
+        res.header("Cache-Control", "no-store");
+        OutputStream chunked = res.beginChunked(200, "application/zip");
+        try (ZipOutputStream zip = new ZipOutputStream(chunked)) {
+            byte[] data = new byte[64 * 1024];
+            for (ArchiveEntry entry : entries) {
+                ZipEntry ze = new ZipEntry(entry.name);
+                if (entry.file.lastModified() > 0) ze.setTime(entry.file.lastModified());
+                zip.putNextEntry(ze);
+                if (entry.file.isFile()) {
+                    try (InputStream in = new FileInputStream(entry.file)) {
+                        int n;
+                        while ((n = in.read(data)) != -1) zip.write(data, 0, n);
+                    }
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private List<ArchiveEntry> collectArchiveEntries(File base, List<String> paths) throws ArchiveProblem {
+        if (base == null) throw new ArchiveProblem(403, "outside_root");
+        if (!base.isDirectory()) throw new ArchiveProblem(404, "not_found");
+        if (!base.canRead()) throw new ArchiveProblem(403, "cannot_read");
+
+        List<File> roots = new ArrayList<>();
+        Set<String> selected = new HashSet<>();
+        for (String path : paths) {
+            File raw = new File(root, path);
+            if (isSymlink(raw)) throw new ArchiveProblem(400, "symlink_unsupported");
+            File item = resolve(path);
+            if (item == null) throw new ArchiveProblem(403, "outside_root");
+            if (!item.exists()) throw new ArchiveProblem(404, "not_found");
+            if (!isWithin(base, item) || item.equals(base)) throw new ArchiveProblem(400, "bad_path");
+            if (!item.canRead()) throw new ArchiveProblem(403, "cannot_read");
+            if (selected.add(item.getPath())) roots.add(item);
+        }
+
+        List<ArchiveEntry> entries = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        int[] count = {0};
+        for (File item : roots) {
+            if (hasSelectedDirectoryAncestor(item, roots)) continue;
+            String name = relativePath(base, item);
+            collectArchiveEntry(item, name, entries, names, count);
+        }
+        if (entries.isEmpty()) throw new ArchiveProblem(400, "bad_request");
+        return entries;
+    }
+
+    private static boolean isWithin(File parent, File child) {
+        String p = parent.getPath(), c = child.getPath();
+        return c.startsWith(p + File.separator);
+    }
+
+    private static boolean hasSelectedDirectoryAncestor(File item, List<File> roots) {
+        for (File root : roots) {
+            if (root.isDirectory() && !root.equals(item) && isWithin(root, item)) return true;
+        }
+        return false;
+    }
+
+    private static String relativePath(File base, File item) {
+        String relative = item.getPath().substring(base.getPath().length() + 1);
+        return relative.replace(File.separatorChar, '/');
+    }
+
+    private void collectArchiveEntry(File file, String name, List<ArchiveEntry> entries,
+                                     Set<String> names, int[] count) throws ArchiveProblem {
+        if (isSymlink(file)) throw new ArchiveProblem(400, "symlink_unsupported");
+        if (!file.canRead()) throw new ArchiveProblem(403, "cannot_read");
+        if (name.indexOf('\\') >= 0 || name.indexOf(':') >= 0 || name.indexOf('\0') >= 0 || name.startsWith("/")) {
+            throw new ArchiveProblem(400, "bad_archive_name");
+        }
+        for (String segment : name.split("/")) {
+            if (segment.equals(".") || segment.equals("..")) throw new ArchiveProblem(400, "bad_archive_name");
+        }
+        if (file.isDirectory()) {
+            String directoryName = name.endsWith("/") ? name : name + "/";
+            addArchiveEntry(file, directoryName, entries, names, count);
+            File[] children = file.listFiles(VISIBLE);
+            if (children == null) throw new ArchiveProblem(403, "cannot_read");
+            Arrays.sort(children, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return a.getName().compareToIgnoreCase(b.getName());
+                }
+            });
+            for (File child : children) {
+                collectArchiveEntry(child, directoryName + child.getName(), entries, names, count);
+            }
+        } else if (file.isFile()) {
+            addArchiveEntry(file, name, entries, names, count);
+        } else {
+            throw new ArchiveProblem(400, "unsupported_file");
+        }
+    }
+
+    private static void addArchiveEntry(File file, String name, List<ArchiveEntry> entries,
+                                        Set<String> names, int[] count) throws ArchiveProblem {
+        if (++count[0] > MAX_ARCHIVE_ENTRIES) throw new ArchiveProblem(413, "archive_too_large");
+        if (!names.add(name)) throw new ArchiveProblem(400, "duplicate_archive_entry");
+        entries.add(new ArchiveEntry(file, name));
     }
 
     /** Returns {start, end} (inclusive) or null when unsatisfiable. */

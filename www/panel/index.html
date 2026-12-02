@@ -62,8 +62,8 @@
 
   .list { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 10.5rem 2.5rem; gap: 1rem; align-items: center; padding: .4rem 1rem; border-top: 1px solid var(--line); }
+  .list.selectable .row { grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem 10.5rem 2.5rem; }
   .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem 10.5rem 7rem; }
-  .list:not(.w) .sel { display: none; }
   .row:first-child { border-top: 0; }
   .head { font-size: .8125rem; color: var(--muted); padding-top: .6rem; padding-bottom: .6rem; user-select: none; }
   .head button { all: unset; cursor: pointer; display: inline-flex; gap: .3rem; align-items: center; }
@@ -155,6 +155,7 @@
 
   @media (max-width: 640px) {
     .row { grid-template-columns: minmax(0, 1fr) 5rem 2.5rem; }
+    .list.selectable .row { grid-template-columns: 1.5rem minmax(0, 1fr) 5rem 2.5rem; }
     .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.5rem 6.25rem; }
     .row .when, .head .when { display: none; }
     .crumbs { font-size: 1.25rem; }
@@ -191,6 +192,7 @@
       <button id="v-list" aria-pressed="true">列表</button>
       <button id="v-grid" aria-pressed="false">縮圖</button>
     </span>
+    <button class="btn" id="toggle-select-all" type="button">全選</button>
     <span class="count" id="count"></span>
     <input type="file" id="file-in" multiple hidden>
   </div>
@@ -483,11 +485,12 @@
   }
 
   function applyMode() {
+    $('list').classList.add('selectable');
     $('list').classList.toggle('w', state.writable);
     $('wtools').classList.toggle('hidden', !state.writable || !!state.search);
     $('hint').textContent = state.writable
-      ? '拖放檔案到頁面即可上傳；Delete 刪除、F2 重新命名所選項目'
-      : '圖片、影片、音樂點一下預覽；PDF 與文字檔會在新分頁開啟';
+      ? '勾選項目可批次下載或刪除；拖放檔案即可上傳，Delete 刪除、F2 重新命名'
+      : '勾選多個項目可下載 ZIP；圖片、影片、音樂點一下預覽';
   }
 
   function selected() { return Object.keys(state.sel).map(function (k) { return state.sel[k]; }); }
@@ -498,13 +501,54 @@
     var all = $('selall');
     all.checked = list.length > 0 && items.length >= list.length && list.every(function (e) { return state.sel[fullPath(e)]; });
     all.indeterminate = items.length > 0 && !all.checked;
+    $('toggle-select-all').textContent = all.checked ? '取消全選' : '全選';
+    $('toggle-select-all').disabled = list.length === 0;
     $('body').classList.toggle('selecting', items.length > 0);
-    if (!state.writable || !items.length) { b.classList.add('hidden'); return; }
+    if (!items.length) { b.classList.add('hidden'); return; }
     b.classList.remove('hidden'); b.textContent = '';
     b.appendChild(el('span', null, '已選取 ' + items.length + ' 項'));
     b.appendChild(el('span', 'grow'));
-    var d = el('button', 'btn danger', '刪除'); d.addEventListener('click', function () { doDelete(selected()); }); b.appendChild(d);
+    var download = el('button', 'btn', items.length === 1 && !items[0].dir ? '下載' : '下載 ZIP');
+    download.addEventListener('click', function () { downloadSelected(selected()); });
+    b.appendChild(download);
+    if (state.writable) {
+      var d = el('button', 'btn danger', '刪除');
+      d.addEventListener('click', function () { doDelete(selected()); });
+      b.appendChild(d);
+    }
     var c = el('button', 'btn', '取消選取'); c.addEventListener('click', function () { state.sel = {}; syncSelection(); }); b.appendChild(c);
+  }
+
+  function downloadSelected(items) {
+    if (!items.length) return;
+    if (items.length === 1 && !items[0].dir) {
+      var link = el('a');
+      link.href = dlUrl(items[0], false);
+      link.download = items[0].name;
+      link.hidden = true;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/api/archive';
+    form.target = '_blank';
+    function addField(name, value) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    }
+    addField('base', state.search ? state.search.base : state.path);
+    items.forEach(function (item) { addField('path', fullPath(item)); });
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
+    toast('已送出 ZIP 下載，請查看瀏覽器下載列。');
   }
 
   function syncSelection() {
@@ -558,7 +602,7 @@
 
   function row(e, media) {
     var r = el('div', 'row'); r.setAttribute('data-key', fullPath(e));
-    if (state.writable) { var s = el('span', 'sel'); s.appendChild(checkbox(e)); r.appendChild(s); }
+    var s = el('span', 'sel'); s.appendChild(checkbox(e)); r.appendChild(s);
     var a = el('a', 'name'); targetFor(e, a, media);
     var ico = el('span', 'ico');
     if (e.dir) ico.innerHTML = FOLDER;
@@ -595,7 +639,7 @@
     var cap = el('div', 'cap', e.name); cap.title = e.name; a.appendChild(cap);
     if (!e.dir) a.appendChild(el('div', 'sz', fmtSize(e.size)));
     c.appendChild(a);
-    if (state.writable) c.appendChild(checkbox(e));
+    c.appendChild(checkbox(e));
     var acts = el('div', 'acts');
     if (!e.dir) acts.appendChild(dlLink(e));
     if (state.writable) {
@@ -896,6 +940,16 @@
   $('selall').addEventListener('change', function () {
     var on = this.checked;
     visibleEntries().forEach(function (e) { var k = fullPath(e); if (on) state.sel[k] = e; else delete state.sel[k]; });
+    syncSelection();
+  });
+  $('toggle-select-all').addEventListener('click', function () {
+    var list = visibleEntries();
+    var all = list.length > 0 && list.every(function (e) { return state.sel[fullPath(e)]; });
+    list.forEach(function (e) {
+      var key = fullPath(e);
+      if (all) delete state.sel[key];
+      else state.sel[key] = e;
+    });
     syncSelection();
   });
   $('btn-up').addEventListener('click', function () { $('file-in').click(); });
