@@ -108,7 +108,12 @@
     $('sub').textContent = '這個畫面需要 Android App 才能啟動伺服器。';
     return;
   }
-  var FileServer = window.Capacitor.registerPlugin('FileServer');
+  var FileServer = window.Capacitor.Plugins && window.Capacitor.Plugins.FileServer;
+  if (!FileServer) {
+    $('state').textContent = 'App 外掛未載入';
+    $('sub').textContent = '請重新建置或更新 LANFS App。';
+    return;
+  }
   var status = null, busy = false, writableSynced = false;
 
   var KIND = { hotspot: '可能是熱點', wifi: 'Wi-Fi', usb: 'USB 網路共享', ethernet: '有線網路', other: '其他網路' };
