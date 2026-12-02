@@ -169,7 +169,7 @@ public final class HttpServer {
             StringBuilder sb = new StringBuilder(256);
             sb.append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n");
             sb.append("Date: ").append(httpDate(System.currentTimeMillis())).append("\r\n");
-            sb.append("Server: phone-file-server\r\n");
+            sb.append("Server: LANFS\r\n");
             if (contentType != null) sb.append("Content-Type: ").append(contentType).append("\r\n");
             sb.append("Content-Length: ").append(length).append("\r\n");
             sb.append("Connection: ").append(keepAliveRequested ? "keep-alive" : "close").append("\r\n");

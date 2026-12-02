@@ -168,7 +168,7 @@ public final class FileApi implements HttpServer.Handler {
 
     private void info(HttpServer.Response res) throws IOException {
         StringBuilder sb = new StringBuilder();
-        sb.append("{\"app\":\"phone-file-server\",\"version\":\"").append(VERSION).append("\"");
+        sb.append("{\"app\":\"LANFS\",\"version\":\"").append(VERSION).append("\"");
         sb.append(",\"device\":").append(q(deviceName));
         sb.append(",\"readOnly\":").append(readOnly);
         sb.append(",\"free\":").append(root.getFreeSpace());

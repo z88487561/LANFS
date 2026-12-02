@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>手機檔案</title>
+<title>LANFS</title>
 <style>
   :root {
     --bg: #eef0ec; --surface: #fbfbf9; --ink: #1b2220; --muted: #66706b; --line: #d9ddd7; --hover: #e6efeb; --sel: #d8eae3;
@@ -412,7 +412,7 @@
     link('內部儲存', '/', parts.length === 0);
     var acc = '';
     parts.forEach(function (seg, i) { acc += '/' + seg; nav.appendChild(el('span', 'sep', '/')); link(seg, acc, i === parts.length - 1); });
-    document.title = (parts.length ? parts[parts.length - 1] : '內部儲存') + ' - 手機檔案';
+    document.title = (parts.length ? parts[parts.length - 1] : '內部儲存') + ' - LANFS';
   }
 
   function visibleEntries() {
