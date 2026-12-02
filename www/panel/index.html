@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手機檔案</title>
+<style>
+  :root {
+    --bg: #eef0ec; --surface: #fbfbf9; --ink: #1b2220; --muted: #66706b; --line: #d9ddd7; --hover: #e6efeb; --sel: #d8eae3;
+    --accent: #0f6b5b; --accent-ink: #ffffff; --folder: #b7791f; --danger: #b3261e; --danger-ink: #ffffff;
+    --t-image: #0f6b5b; --t-video: #6d4ab5; --t-audio: #b4531a; --t-doc: #2a5db0; --t-archive: #8a6a2f; --t-other: #66706b;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121715; --surface: #1a201e; --ink: #e7ece9; --muted: #8e9a94; --line: #2a3330; --hover: #223029; --sel: #1f3a30;
+      --accent: #4fc4a8; --accent-ink: #0b1411; --folder: #e0a64a; --danger: #f2877f; --danger-ink: #1b0907;
+      --t-image: #4fc4a8; --t-video: #a98be6; --t-audio: #e8955a; --t-doc: #7aa5ee; --t-archive: #cfa95f; --t-other: #8e9a94;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; flex-direction: column;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .grow { flex: 1; }
+  .hidden { display: none !important; }
+
+  .shell { width: min(1100px, 100%); margin: 0 auto; padding: 0 1.25rem; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  header.top { display: flex; align-items: center; gap: .75rem; padding: 1rem 0 .25rem; color: var(--muted); font-size: .875rem; }
+  .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); flex: none; }
+  .dot.off { background: var(--danger); }
+
+  .crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .15rem; padding: .5rem 0 1rem; font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+  .crumbs a { padding: .05rem .3rem; border-radius: 6px; }
+  .crumbs a:hover { background: var(--hover); }
+  .crumbs .sep { color: var(--muted); font-weight: 400; }
+  .crumbs .here { padding: .05rem .3rem; }
+
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: .4rem .9rem; cursor: pointer; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger { background: var(--danger); color: var(--danger-ink); border-color: transparent; font-weight: 600; }
+
+  .tools { display: flex; align-items: center; gap: .75rem; padding-bottom: .75rem; flex-wrap: wrap; }
+  .tools input[type=search] { flex: 1 1 14rem; max-width: 22rem; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .7rem; font: inherit; color: inherit; }
+  .tools input::placeholder { color: var(--muted); }
+  .tools select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .5rem; color: inherit; font: inherit; }
+  .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg button { border: 0; background: transparent; padding: .4rem .75rem; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+  .wtools { display: inline-flex; gap: .5rem; }
+
+  .banner { display: flex; align-items: center; gap: .75rem; padding: .55rem 1rem; margin-bottom: .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: .9rem; flex-wrap: wrap; }
+  .banner .warn { color: var(--muted); }
+  .banner .btn { padding: .25rem .7rem; }
+
+  .list { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 10.5rem 2.5rem; gap: 1rem; align-items: center; padding: .4rem 1rem; border-top: 1px solid var(--line); }
+  .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem 10.5rem 7rem; }
+  .list:not(.w) .sel { display: none; }
+  .row:first-child { border-top: 0; }
+  .head { font-size: .8125rem; color: var(--muted); padding-top: .6rem; padding-bottom: .6rem; user-select: none; }
+  .head button { all: unset; cursor: pointer; display: inline-flex; gap: .3rem; align-items: center; }
+  .head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .head button.num, .head button.when { justify-self: end; }
+  .body { overflow: auto; min-height: 0; }
+  .body .row:hover { background: var(--hover); }
+  .body .row.selected, .body .card.selected { background: var(--sel); }
+  .sel { display: grid; place-items: center; }
+  input[type=checkbox] { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); margin: 0; cursor: pointer; }
+  .name { display: flex; align-items: center; gap: .7rem; min-width: 0; padding: .1rem 0; }
+  .name .txt { min-width: 0; display: flex; flex-direction: column; }
+  .name .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name .where { color: var(--muted); font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .num, .when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .875rem; text-align: right; }
+  .act { display: flex; justify-content: flex-end; gap: .1rem; }
+  .ib { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 6px; color: var(--muted); }
+  .ib:hover { background: var(--line); color: var(--ink); }
+  .ib.del:hover { color: var(--danger); }
+  .ib:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ib svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .ico { width: 2.25rem; height: 2.25rem; flex: none; display: grid; place-items: center; border-radius: 6px; overflow: hidden; }
+  .ico svg { width: 1.5rem; height: 1.5rem; fill: var(--folder); }
+  .ico img { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--hover); }
+  .ext { font-size: .6875rem; font-weight: 600; min-width: 2rem; padding: .08rem .25rem; border-radius: 4px; text-align: center; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .75rem; padding: .75rem; overflow: auto; min-height: 0; }
+  .card { position: relative; border-radius: 10px; padding: .4rem; }
+  .card:hover, .card:focus-within { background: var(--hover); }
+  .card.selected:hover { background: var(--sel); }
+  .card > a.open { display: block; }
+  .pic { aspect-ratio: 1; border-radius: 8px; background: var(--hover); display: grid; place-items: center; overflow: hidden; position: relative; }
+  .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pic svg.f { width: 42%; height: 42%; fill: var(--folder); }
+  .pic .ext { font-size: .9rem; padding: .25rem .6rem; }
+  .pic .play { position: absolute; right: .4rem; bottom: .4rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .pic .play svg { width: .8rem; height: .8rem; fill: #fff; margin-left: 2px; }
+  .card .cap { margin-top: .35rem; font-size: .8125rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+  .card .sz { color: var(--muted); font-size: .75rem; }
+  .card .cb { position: absolute; top: .75rem; left: .75rem; opacity: 0; width: 1.2rem; height: 1.2rem; }
+  .card .acts { position: absolute; top: .65rem; right: .65rem; display: flex; gap: .15rem; opacity: 0; }
+  .card .acts .ib { background: rgba(0,0,0,.62); color: #fff; width: 1.85rem; height: 1.85rem; }
+  .card .acts .ib:hover { background: rgba(0,0,0,.85); color: #fff; }
+  .card:hover .cb, .card:focus-within .cb, .card:hover .acts, .card:focus-within .acts, .selecting .card .cb, .card.selected .cb { opacity: 1; }
+
+  .msg { padding: 3rem 1rem; text-align: center; color: var(--muted); }
+  .msg strong { display: block; color: var(--ink); font-size: 1.05rem; margin-bottom: .25rem; }
+  footer { padding: 1rem 0 1.25rem; color: var(--muted); font-size: .8125rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+
+  /* dialog, toast, drop zone, upload tray */
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem 1.25rem 1rem; background: var(--surface); color: var(--ink); width: min(27rem, 92vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  dialog h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  dialog p, dialog ul { margin: 0 0 .75rem; color: var(--muted); font-size: .9rem; }
+  dialog ul { padding-left: 1.2rem; }
+  dialog li { word-break: break-all; }
+  dialog input[type=text] { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; margin-bottom: .75rem; }
+  dialog .btns { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
+  dialog .err { color: var(--danger); font-size: .875rem; margin: -.25rem 0 .6rem; }
+
+  #toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .6rem 1rem; border-radius: 10px; font-size: .9rem; max-width: min(36rem, 92vw); z-index: 30; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  #toast.err { background: var(--danger); color: var(--danger-ink); }
+
+  #drop { position: fixed; inset: .75rem; z-index: 20; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 88%, transparent); display: grid; place-items: center; font-size: 1.3rem; font-weight: 600; color: var(--accent); pointer-events: none; }
+
+  #tray { position: fixed; right: 1rem; bottom: 1rem; width: min(22rem, 92vw); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1rem; z-index: 25; box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+  #tray .l1 { display: flex; gap: .75rem; align-items: center; font-weight: 600; }
+  #tray .l2 { color: var(--muted); font-size: .85rem; margin: .15rem 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tray .bar { height: .4rem; border-radius: 99px; background: var(--line); overflow: hidden; }
+  #tray .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+  #tray .btn { padding: .2rem .6rem; font-size: .85rem; }
+
+  /* preview */
+  #lb { position: fixed; inset: 0; z-index: 10; background: #080c0a; color: #eef3f0; display: flex; flex-direction: column; }
+  #lb .bar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; }
+  #lb .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #lb .pos { color: #9aa8a1; font-size: .875rem; white-space: nowrap; }
+  #lb .lbtn { border: 1px solid #3a4742; background: transparent; color: #eef3f0; border-radius: 8px; padding: .35rem .8rem; cursor: pointer; display: inline-flex; align-items: center; }
+  #lb .lbtn:hover { background: #26302c; }
+  #lb .stage { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: center; padding: 0 4rem 1rem; position: relative; overflow: hidden; }
+  #lb .stage img, #lb .stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+  #lb .stage audio { width: min(32rem, 90%); }
+  #lb .fail { text-align: center; color: #c5d0ca; }
+  #lb .fail a { text-decoration: underline; }
+  #lb .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 2.75rem; height: 4rem; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font-size: 1.6rem; cursor: pointer; }
+  #lb .nav:hover { background: rgba(255,255,255,.18); }
+  #lb .nav.prev { left: .75rem; } #lb .nav.next { right: .75rem; }
+
+  @media (max-width: 640px) {
+    .row { grid-template-columns: minmax(0, 1fr) 5rem 2.5rem; }
+    .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.5rem 6.25rem; }
+    .row .when, .head .when { display: none; }
+    .crumbs { font-size: 1.25rem; }
+    #lb .stage { padding: 0 .5rem 1rem; }
+    #lb .nav { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <span class="dot" id="dot"></span><span id="device">連線中…</span>
+    <span class="grow"></span>
+    <span id="space"></span>
+  </header>
+
+  <nav class="crumbs" id="crumbs" aria-label="目前位置"></nav>
+
+  <div class="tools">
+    <span class="wtools hidden" id="wtools">
+      <button class="btn primary" id="btn-up">上傳檔案</button>
+      <button class="btn" id="btn-mkdir">新增資料夾</button>
+    </span>
+    <input id="filter" type="search" placeholder="篩選檔名（Enter 搜尋所有子資料夾）" aria-label="篩選或搜尋檔名" autocomplete="off">
+    <select id="sort" aria-label="排序">
+      <option value="name:1">名稱 A→Z</option>
+      <option value="name:-1">名稱 Z→A</option>
+      <option value="mtime:-1">時間 新→舊</option>
+      <option value="mtime:1">時間 舊→新</option>
+      <option value="size:-1">大小 大→小</option>
+      <option value="size:1">大小 小→大</option>
+    </select>
+    <span class="seg" role="group" aria-label="檢視方式">
+      <button id="v-list" aria-pressed="true">列表</button>
+      <button id="v-grid" aria-pressed="false">縮圖</button>
+    </span>
+    <span class="count" id="count"></span>
+    <input type="file" id="file-in" multiple hidden>
+  </div>
+
+  <div class="banner hidden" id="banner"></div>
+  <div class="banner hidden" id="bulk"></div>
+
+  <section class="list" id="list" aria-live="polite">
+    <div class="row head" id="head">
+      <span class="sel"><input type="checkbox" id="selall" aria-label="全選"></span>
+      <button data-sort="name" id="h-name">名稱</button>
+      <button data-sort="size" id="h-size" class="num">大小</button>
+      <button data-sort="mtime" id="h-mtime" class="when">修改時間</button>
+      <span></span>
+    </div>
+    <div class="body" id="body"></div>
+  </section>
+
+  <footer>
+    <span id="mode"></span>
+    <span class="grow"></span>
+    <span id="hint">圖片、影片、音樂點一下預覽；PDF 與文字檔會在新分頁開啟</span>
+  </footer>
+</div>
+
+<div id="lb" class="hidden" role="dialog" aria-modal="true" aria-label="預覽">
+  <div class="bar">
+    <span class="title" id="lb-title"></span>
+    <span class="pos" id="lb-pos"></span>
+    <a class="lbtn" id="lb-dl" download>下載</a>
+    <button class="lbtn" id="lb-close">關閉</button>
+  </div>
+  <div class="stage" id="lb-stage"></div>
+  <button class="nav prev" id="lb-prev" aria-label="上一個">‹</button>
+  <button class="nav next" id="lb-next" aria-label="下一個">›</button>
+</div>
+
+<dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+<div id="drop" class="hidden"></div>
+<div id="tray" class="hidden" role="status"></div>
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+(function () {
+  var state = { path: '/', entries: [], sort: 'name', dir: 1, filter: '', view: 'list', search: null, writable: false, sel: {} };
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  var enc = encodeURIComponent;
+
+  var FOLDER = '<svg class="f" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.6c.6 0 1.2.3 1.6.8L12 6.3h6.5A2.5 2.5 0 0 1 21 8.8v8.7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11Z"/></svg>';
+  var ICON = {
+    dl: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>',
+    ren: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
+    del: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg>'
+  };
+  var PLAY = '<span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span>';
+
+  var KINDS = {
+    image: 'jpg jpeg png gif webp heic heif bmp svg',
+    video: 'mp4 m4v mkv webm mov 3gp avi',
+    audio: 'mp3 m4a aac wav flac ogg opus',
+    doc: 'pdf txt doc docx xls xlsx ppt pptx csv json md html htm log xml',
+    archive: 'zip rar 7z tar gz apk'
+  };
+  var THUMB_EXT = 'jpg jpeg png gif webp heic heif bmp mp4 m4v mkv webm mov 3gp avi';
+  var NEW_TAB_EXT = 'pdf txt log json csv md xml';
+
+  function extOf(name) { var d = name.lastIndexOf('.'); return d > 0 ? name.slice(d + 1).toLowerCase() : ''; }
+  function inList(str, x) { return x !== '' && (' ' + str + ' ').indexOf(' ' + x + ' ') >= 0; }
+  function kindOf(name) { var x = extOf(name); for (var k in KINDS) if (inList(KINDS[k], x)) return k; return 'other'; }
+  function isMedia(e) { if (e.dir) return false; var k = kindOf(e.name); return k === 'image' || k === 'video' || k === 'audio'; }
+  function hasThumb(e) { return !e.dir && inList(THUMB_EXT, extOf(e.name)); }
+
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B';
+    var u = ['KB', 'MB', 'GB', 'TB'], i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+  }
+  function two(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtDate(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+
+  function pathFromHash() {
+    var h = location.hash.replace(/^#/, '');
+    if (!h) return '/';
+    try { h = decodeURIComponent(h); } catch (e) { return '/'; }
+    return h.charAt(0) === '/' ? h : '/' + h;
+  }
+  function hashFor(p) { return '#' + encodeURI(p).replace(/#/g, '%23').replace(/\?/g, '%3F'); }
+  function joinPath(dir, name) { return dir === '/' ? '/' + name : dir + '/' + name; }
+  function fullPath(e) { return joinPath(e.dirPath, e.name); }
+  function dlUrl(e, inline) { return '/api/download?path=' + enc(fullPath(e)) + (inline ? '&inline=1' : ''); }
+  function thumbUrl(e) { return '/api/thumb?path=' + enc(fullPath(e)) + '&m=' + e.mtime; }
+
+  function api(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.code = j.error; throw e; }
+        return j;
+      });
+    });
+  }
+  // Changing requests carry a custom header; the phone rejects them without it (CSRF protection).
+  function mut(method, url) {
+    return fetch(url, { method: method, credentials: 'same-origin', headers: { 'X-PFS': '1' } }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.code = j.error; throw e; }
+        return j;
+      });
+    });
+  }
+  var ERR = {
+    read_only: '手機端目前是唯讀模式，請在手機 App 開啟「允許電腦修改檔案」後重新啟動。',
+    exists: '已經有同名的項目。',
+    not_empty: '資料夾不是空的。',
+    no_space: '手機儲存空間不足。',
+    write_failed: '手機寫入失敗（空間不足或權限不足）。',
+    bad_name: '名稱不能是空的，也不能包含 / 或 \\。',
+    is_directory: '同名的項目是資料夾。',
+    not_found: '找不到這個項目，可能已被移動或刪除。',
+    rename_failed: '手機拒絕了這個操作（系統限制或權限不足）。',
+    delete_failed: '部分項目無法刪除（系統限制或權限不足）。',
+    mkdir_failed: '手機拒絕建立資料夾（系統限制或權限不足）。',
+    unauthorized: '連線已失效，請重新開啟手機上顯示的網址。',
+    bad_origin: '請求被拒絕（來源不符），請重新整理頁面。',
+    outside_root: '不允許的路徑。', bad_path: '不允許的路徑。'
+  };
+  function errText(e) { return (e && ERR[e.code]) || (e && e.status ? '操作失敗（' + (e.code || e.status) + '）' : '無法連到手機，請確認伺服器仍在執行。'); }
+
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+
+  // ---------------------------------------------------------------- toast
+
+  var toastTimer = null;
+  function toast(msg, isErr) {
+    var t = $('toast'); t.textContent = msg; t.className = isErr ? 'err' : '';
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.className = 'hidden'; }, isErr ? 6000 : 3500);
+  }
+
+  // --------------------------------------------------------------- dialogs
+
+  var dlg = $('dlg'), dform = $('dlg-form');
+  /** opts: title, lines[] (list), text (paragraph), input {value, base}, buttons [{label, value, kind}] -> Promise<{value, text}> */
+  function ask(opts) {
+    return new Promise(function (resolve) {
+      dform.textContent = '';
+      dform.appendChild(el('h2', null, opts.title));
+      if (opts.text) dform.appendChild(el('p', null, opts.text));
+      if (opts.lines && opts.lines.length) {
+        var ul = el('ul'); opts.lines.forEach(function (l) { ul.appendChild(el('li', null, l)); }); dform.appendChild(ul);
+      }
+      var input = null, err = el('div', 'err hidden');
+      if (opts.input) {
+        input = el('input'); input.type = 'text'; input.value = opts.input.value || ''; input.autocomplete = 'off';
+        input.setAttribute('aria-label', opts.input.label || opts.title); dform.appendChild(input);
+      }
+      dform.appendChild(err);
+      var btns = el('div', 'btns');
+      (opts.buttons || []).forEach(function (b) {
+        var bt = el('button', 'btn' + (b.kind ? ' ' + b.kind : ''), b.label);
+        bt.type = 'submit'; bt.value = b.value; if (b.value === 'cancel') bt.formNoValidate = true;
+        btns.appendChild(bt);
+      });
+      dform.appendChild(btns);
+      dform.onsubmit = function (ev) {
+        var v = ev.submitter ? ev.submitter.value : 'ok';
+        if (input && v !== 'cancel' && opts.validate) {
+          var msg = opts.validate(input.value);
+          if (msg) { ev.preventDefault(); err.textContent = msg; err.classList.remove('hidden'); input.focus(); }
+        }
+      };
+      dlg.onclose = function () { resolve({ value: dlg.returnValue || 'cancel', text: input ? input.value : '' }); };
+      dlg.returnValue = '';
+      dlg.showModal();
+      if (input) {
+        input.focus();
+        var end = opts.input.base != null ? opts.input.base : input.value.length;
+        input.setSelectionRange(0, end);
+      } else {
+        var first = btns.querySelector('.primary, .danger') || btns.lastChild; if (first) first.focus();
+      }
+    });
+  }
+
+  function validName(n) {
+    if (!n || !n.trim()) return '名稱不能是空的。';
+    if (n === '.' || n === '..') return '這個名稱不能使用。';
+    if (/[\/\\]/.test(n)) return '名稱不能包含 / 或 \\。';
+    return '';
+  }
+
+  function askName(title, value, okLabel) {
+    var dot = value.lastIndexOf('.');
+    return ask({ title: title, input: { value: value, label: '名稱', base: dot > 0 ? dot : value.length }, validate: validName,
+      buttons: [{ label: '取消', value: 'cancel' }, { label: okLabel, value: 'ok', kind: 'primary' }] })
+      .then(function (r) { return r.value === 'ok' ? r.text.trim() : null; });
+  }
+
+  // ------------------------------------------------------------- rendering
+
+  function showMessage(title, text) {
+    var body = $('body'); body.className = 'body'; body.textContent = '';
+    var d = el('div', 'msg'); d.appendChild(el('strong', null, title)); d.appendChild(document.createTextNode(text || ''));
+    body.appendChild(d); $('count').textContent = '';
+  }
+
+  function renderCrumbs() {
+    var nav = $('crumbs'); nav.textContent = '';
+    var parts = state.path === '/' ? [] : state.path.split('/').slice(1);
+    function link(label, p, last) {
+      var n = el(last ? 'span' : 'a', last ? 'here' : null, label);
+      if (last) n.setAttribute('aria-current', 'page'); else n.href = hashFor(p);
+      nav.appendChild(n);
+    }
+    link('內部儲存', '/', parts.length === 0);
+    var acc = '';
+    parts.forEach(function (seg, i) { acc += '/' + seg; nav.appendChild(el('span', 'sep', '/')); link(seg, acc, i === parts.length - 1); });
+    document.title = (parts.length ? parts[parts.length - 1] : '內部儲存') + ' - 手機檔案';
+  }
+
+  function visibleEntries() {
+    var f = state.filter.trim().toLowerCase();
+    var list = state.entries.filter(function (e) { return !f || e.name.toLowerCase().indexOf(f) >= 0; });
+    var key = state.sort, dir = state.dir;
+    list.sort(function (a, b) {
+      if (a.dir !== b.dir) return a.dir ? -1 : 1;
+      var c;
+      if (key === 'size') c = a.size - b.size;
+      else if (key === 'mtime') c = a.mtime - b.mtime;
+      else c = a.name.localeCompare(b.name, 'zh-Hant', { numeric: true, sensitivity: 'base' });
+      return c * dir || a.name.localeCompare(b.name);
+    });
+    return list;
+  }
+
+  function badge(name) {
+    var x = extOf(name);
+    var b = el('span', 'ext', x ? x.slice(0, 4) : '檔案');
+    b.style.setProperty('--c', 'var(--t-' + kindOf(name) + ')');
+    return b;
+  }
+
+  function thumbImg(e, onFail) {
+    var img = document.createElement('img');
+    img.loading = 'lazy'; img.alt = ''; img.src = thumbUrl(e);
+    img.addEventListener('error', onFail);
+    return img;
+  }
+
+  function targetFor(e, a, mediaList) {
+    if (e.dir) { a.href = hashFor(fullPath(e)); return; }
+    var x = extOf(e.name);
+    if (isMedia(e)) {
+      a.href = dlUrl(e, true);
+      a.addEventListener('click', function (ev) {
+        if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
+        ev.preventDefault(); openPreview(mediaList, mediaList.indexOf(e), a);
+      });
+    } else if (inList(NEW_TAB_EXT, x)) {
+      a.href = dlUrl(e, true); a.target = '_blank'; a.rel = 'noopener';
+    } else {
+      a.href = dlUrl(e, false); a.setAttribute('download', e.name);
+    }
+  }
+
+  function renderHeads() {
+    var names = { name: '名稱', size: '大小', mtime: '修改時間' };
+    ['name', 'size', 'mtime'].forEach(function (k) {
+      var b = $('h-' + k);
+      b.textContent = names[k] + (state.sort === k ? (state.dir > 0 ? ' ↑' : ' ↓') : '');
+      b.setAttribute('aria-sort', state.sort === k ? (state.dir > 0 ? 'ascending' : 'descending') : 'none');
+    });
+    var opt = state.sort + ':' + state.dir;
+    if ($('sort').value !== opt) $('sort').value = opt;
+  }
+
+  function renderBanner() {
+    var b = $('banner');
+    if (!state.search) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden'); b.textContent = '';
+    var s = state.search;
+    b.appendChild(el('span', null, '搜尋「' + s.q + '」：找到 ' + s.count + ' 個項目'));
+    if (s.truncated) b.appendChild(el('span', 'warn', '（結果過多或搜尋逾時，只顯示一部分）'));
+    b.appendChild(el('span', 'grow'));
+    var c = el('button', 'btn', '清除搜尋'); c.addEventListener('click', clearSearch); b.appendChild(c);
+  }
+
+  function applyMode() {
+    $('list').classList.toggle('w', state.writable);
+    $('wtools').classList.toggle('hidden', !state.writable || !!state.search);
+    $('hint').textContent = state.writable
+      ? '拖放檔案到頁面即可上傳；Delete 刪除、F2 重新命名所選項目'
+      : '圖片、影片、音樂點一下預覽；PDF 與文字檔會在新分頁開啟';
+  }
+
+  function selected() { return Object.keys(state.sel).map(function (k) { return state.sel[k]; }); }
+
+  function renderBulk() {
+    var items = selected(), b = $('bulk');
+    var list = visibleEntries();
+    var all = $('selall');
+    all.checked = list.length > 0 && items.length >= list.length && list.every(function (e) { return state.sel[fullPath(e)]; });
+    all.indeterminate = items.length > 0 && !all.checked;
+    $('body').classList.toggle('selecting', items.length > 0);
+    if (!state.writable || !items.length) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden'); b.textContent = '';
+    b.appendChild(el('span', null, '已選取 ' + items.length + ' 項'));
+    b.appendChild(el('span', 'grow'));
+    var d = el('button', 'btn danger', '刪除'); d.addEventListener('click', function () { doDelete(selected()); }); b.appendChild(d);
+    var c = el('button', 'btn', '取消選取'); c.addEventListener('click', function () { state.sel = {}; syncSelection(); }); b.appendChild(c);
+  }
+
+  function syncSelection() {
+    document.querySelectorAll('[data-key]').forEach(function (n) {
+      var on = !!state.sel[n.getAttribute('data-key')];
+      n.classList.toggle('selected', on);
+      var cb = n.querySelector('input.cb'); if (cb) cb.checked = on;
+    });
+    renderBulk();
+  }
+
+  function renderList() {
+    applyMode(); renderHeads(); renderBanner();
+    var list = visibleEntries();
+    // Forget selected items that are no longer shown (filtered out or gone).
+    var keep = {}; list.forEach(function (e) { var k = fullPath(e); if (state.sel[k]) keep[k] = e; });
+    state.sel = keep;
+    var body = $('body'); body.textContent = '';
+    var grid = state.view === 'grid';
+    body.className = grid ? 'body grid' : 'body';
+    $('head').classList.toggle('hidden', grid);
+    var total = state.entries.length;
+    $('count').textContent = total ? (list.length === total ? total + ' 個項目' : list.length + ' / ' + total + ' 個項目') : '';
+    renderBulk();
+    if (!total) { showMessage(state.search ? '沒有符合的項目' : '這個資料夾是空的', state.writable && !state.search ? '把檔案拖進來，或按「上傳檔案」。' : ''); return; }
+    if (!list.length) { showMessage('沒有符合的檔名', '試試別的關鍵字，或清除篩選。'); return; }
+
+    var media = list.filter(isMedia);
+    var frag = document.createDocumentFragment();
+    list.forEach(function (e) { frag.appendChild(grid ? card(e, media) : row(e, media)); });
+    body.appendChild(frag);
+    syncSelection();
+  }
+
+  function checkbox(e) {
+    var cb = el('input', 'cb'); cb.type = 'checkbox'; cb.setAttribute('aria-label', '選取 ' + e.name);
+    cb.addEventListener('change', function () {
+      var k = fullPath(e); if (cb.checked) state.sel[k] = e; else delete state.sel[k]; syncSelection();
+    });
+    return cb;
+  }
+
+  function iconBtn(kind, label, onClick) {
+    var b = el('button', 'ib' + (kind === 'del' ? ' del' : '')); b.type = 'button'; b.innerHTML = ICON[kind];
+    b.setAttribute('aria-label', label); b.title = label; b.addEventListener('click', onClick); return b;
+  }
+  function dlLink(e) {
+    var d = el('a', 'ib'); d.href = dlUrl(e, false); d.setAttribute('download', e.name);
+    d.setAttribute('aria-label', '下載 ' + e.name); d.title = '下載'; d.innerHTML = ICON.dl; return d;
+  }
+
+  function row(e, media) {
+    var r = el('div', 'row'); r.setAttribute('data-key', fullPath(e));
+    if (state.writable) { var s = el('span', 'sel'); s.appendChild(checkbox(e)); r.appendChild(s); }
+    var a = el('a', 'name'); targetFor(e, a, media);
+    var ico = el('span', 'ico');
+    if (e.dir) ico.innerHTML = FOLDER;
+    else if (hasThumb(e)) ico.appendChild(thumbImg(e, function () { ico.textContent = ''; ico.appendChild(badge(e.name)); }));
+    else ico.appendChild(badge(e.name));
+    var txt = el('span', 'txt');
+    var t = el('span', 't', e.name); t.title = e.name; txt.appendChild(t);
+    if (state.search) txt.appendChild(el('span', 'where', e.dirPath === '/' ? '內部儲存' : '內部儲存' + e.dirPath));
+    a.appendChild(ico); a.appendChild(txt);
+    r.appendChild(a);
+    r.appendChild(el('div', 'num', e.dir ? '' : fmtSize(e.size)));
+    r.appendChild(el('div', 'when', fmtDate(e.mtime)));
+    var act = el('div', 'act');
+    if (!e.dir) act.appendChild(dlLink(e));
+    if (state.writable) {
+      act.appendChild(iconBtn('ren', '重新命名 ' + e.name, function () { doRename(e); }));
+      act.appendChild(iconBtn('del', '刪除 ' + e.name, function () { doDelete([e]); }));
+    }
+    r.appendChild(act);
+    return r;
+  }
+
+  function card(e, media) {
+    var c = el('div', 'card'); c.setAttribute('data-key', fullPath(e));
+    var a = el('a', 'open'); targetFor(e, a, media);
+    a.setAttribute('aria-label', e.name);
+    var pic = el('div', 'pic');
+    if (e.dir) pic.innerHTML = FOLDER;
+    else if (hasThumb(e)) {
+      pic.appendChild(thumbImg(e, function () { pic.textContent = ''; pic.appendChild(badge(e.name)); }));
+      if (kindOf(e.name) === 'video') pic.insertAdjacentHTML('beforeend', PLAY);
+    } else pic.appendChild(badge(e.name));
+    a.appendChild(pic);
+    var cap = el('div', 'cap', e.name); cap.title = e.name; a.appendChild(cap);
+    if (!e.dir) a.appendChild(el('div', 'sz', fmtSize(e.size)));
+    c.appendChild(a);
+    if (state.writable) c.appendChild(checkbox(e));
+    var acts = el('div', 'acts');
+    if (!e.dir) acts.appendChild(dlLink(e));
+    if (state.writable) {
+      acts.appendChild(iconBtn('ren', '重新命名 ' + e.name, function () { doRename(e); }));
+      acts.appendChild(iconBtn('del', '刪除 ' + e.name, function () { doDelete([e]); }));
+    }
+    if (acts.children.length) c.appendChild(acts);
+    return c;
+  }
+
+  // --------------------------------------------------------------- loading
+
+  function applyListing(j) {
+    state.path = j.path;
+    state.entries = j.entries.map(function (e) { e.dirPath = j.path; return e; });
+  }
+
+  function listError(p, e) {
+    state.path = p; state.entries = []; renderCrumbs(); renderBanner();
+    if (e.status === 401) { $('dot').className = 'dot off'; showMessage('連線已失效', '請回到手機 App，複製完整網址（結尾帶 ?t=…）重新開啟。'); }
+    else if (e.code === 'not_found') showMessage('找不到這個資料夾', '它可能已被移動或刪除。');
+    else if (e.code === 'cannot_read') showMessage('無法讀取這個資料夾', '系統不允許 App 存取這個位置。');
+    else if (e.code === 'outside_root') showMessage('不允許的路徑', '');
+    else { $('dot').className = 'dot off'; showMessage('無法連到手機', '請確認手機上的伺服器仍在執行，且電腦與手機在同一個網路。'); }
+  }
+
+  function load() {
+    var p = pathFromHash();
+    state.search = null; state.filter = ''; state.sel = {}; $('filter').value = '';
+    api('/api/list?path=' + enc(p)).then(function (j) {
+      applyListing(j); renderCrumbs(); renderList(); $('dot').className = 'dot';
+    }).catch(function (e) { listError(p, e); });
+  }
+
+  /** Re-fetch the current folder (or search) after a change, keeping filter, sort and view. */
+  function reload() {
+    if (state.search) return searchFor(state.search.q, state.search.base, true);
+    return api('/api/list?path=' + enc(state.path)).then(function (j) { applyListing(j); renderList(); })
+      .catch(function (e) { listError(state.path, e); });
+  }
+
+  function searchFor(q, base, keepFilter) {
+    if (!keepFilter) showMessage('搜尋中…', '正在搜尋「' + q + '」');
+    return api('/api/search?path=' + enc(base) + '&q=' + enc(q)).then(function (j) {
+      state.search = { q: j.query, base: j.base, count: j.results.length, truncated: j.truncated };
+      state.entries = j.results;
+      if (!keepFilter) { state.filter = ''; $('filter').value = ''; state.sel = {}; }
+      renderList();
+    }).catch(function (e) {
+      showMessage('搜尋失敗', e.status === 401 ? '連線已失效，請重新開啟手機上的網址。' : '請稍後再試。');
+    });
+  }
+
+  function runSearch() {
+    var q = $('filter').value.trim();
+    if (!q) return;
+    searchFor(q, state.search ? state.search.base : state.path, false);
+  }
+  function clearSearch() { load(); }
+
+  function loadInfo() {
+    api('/api/info').then(function (j) {
+      $('device').textContent = j.device || '手機';
+      if (j.total) $('space').textContent = '剩餘 ' + fmtSize(j.free) + ' / ' + fmtSize(j.total);
+      state.writable = !j.readOnly;
+      $('mode').textContent = j.readOnly ? '唯讀模式：只能瀏覽與下載' : '可修改模式：刪除後無法復原';
+      applyMode();
+      if (state.entries.length) renderList();
+    }).catch(function () { $('device').textContent = '未連線'; $('dot').className = 'dot off'; });
+  }
+
+  // --------------------------------------------------------------- actions
+
+  function doRename(e) {
+    askName('重新命名', e.name, '儲存').then(function (name) {
+      if (name === null || name === e.name) return;
+      return mut('POST', '/api/rename?path=' + enc(fullPath(e)) + '&to=' + enc(name)).then(function () {
+        delete state.sel[fullPath(e)]; toast('已重新命名為「' + name + '」'); return reload();
+      }).catch(function (err) { toast(errText(err), true); });
+    });
+  }
+
+  function doMkdir() {
+    askName('新增資料夾', '', '建立').then(function (name) {
+      if (name === null) return;
+      return mut('POST', '/api/mkdir?path=' + enc(state.path) + '&name=' + enc(name)).then(function () {
+        toast('已建立「' + name + '」'); return reload();
+      }).catch(function (err) { toast(errText(err), true); });
+    });
+  }
+
+  function doDelete(items) {
+    if (!items.length) return;
+    var dirs = items.filter(function (e) { return e.dir; }).length;
+    var lines = items.slice(0, 6).map(function (e) { return (e.dir ? '資料夾　' : '') + e.name; });
+    if (items.length > 6) lines.push('…等共 ' + items.length + ' 項');
+    var text = '刪除後無法復原。' + (dirs ? '資料夾裡面的所有檔案也會一起刪除。' : '');
+    ask({ title: items.length === 1 ? '刪除「' + items[0].name + '」？' : '刪除 ' + items.length + ' 個項目？', text: text, lines: items.length === 1 ? null : lines,
+      buttons: [{ label: '取消', value: 'cancel' }, { label: '刪除', value: 'ok', kind: 'danger' }] }).then(function (r) {
+      if (r.value !== 'ok') return;
+      var done = 0, failed = [], chain = Promise.resolve();
+      items.forEach(function (e) {
+        chain = chain.then(function () {
+          return mut('DELETE', '/api/delete?path=' + enc(fullPath(e)) + (e.dir ? '&recursive=1' : '')).then(function () { done++; })
+            .catch(function (err) { failed.push(e.name + '：' + errText(err)); });
+        });
+      });
+      return chain.then(function () {
+        state.sel = {};
+        if (failed.length) toast('已刪除 ' + done + ' 項，' + failed.length + ' 項失敗。' + failed[0], true);
+        else toast('已刪除 ' + done + ' 項');
+        return reload();
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- upload
+
+  var up = { queue: [], active: false, cancelled: false, xhr: null, total: 0, doneBytes: 0, totalBytes: 0, ok: 0, fails: [], dir: '/', current: '' , index: 0 };
+
+  function startUpload(files) {
+    if (!state.writable) { toast('手機端是唯讀模式，無法上傳。', true); return; }
+    if (state.search) { toast('請先離開搜尋結果，進入要上傳的資料夾。', true); return; }
+    files = files.filter(function (f) { return f && f.name; });
+    if (!files.length) return;
+    var existing = {}; state.entries.forEach(function (e) { existing[e.name] = true; });
+    var clash = files.filter(function (f) { return existing[f.name]; });
+    var decide = Promise.resolve('fail');
+    if (clash.length) {
+      var lines = clash.slice(0, 6).map(function (f) { return f.name; });
+      if (clash.length > 6) lines.push('…等共 ' + clash.length + ' 個');
+      decide = ask({ title: '有 ' + clash.length + ' 個檔案與資料夾裡的同名', lines: lines, text: '要怎麼處理？',
+        buttons: [{ label: '取消', value: 'cancel' }, { label: '略過同名', value: 'skip' }, { label: '自動改名', value: 'rename', kind: 'primary' }, { label: '覆蓋', value: 'overwrite', kind: 'danger' }] })
+        .then(function (r) { return r.value; });
+    }
+    decide.then(function (mode) {
+      if (mode === 'cancel') return;
+      var items = files.filter(function (f) { return !(mode === 'skip' && existing[f.name]); }).map(function (f) {
+        return { file: f, conflict: existing[f.name] ? mode : 'fail', dir: state.path };
+      });
+      if (!items.length) return;
+      enqueue(items);
+    });
+  }
+
+  function enqueue(items) {
+    if (!up.active) { up = { queue: [], active: true, cancelled: false, xhr: null, total: 0, doneBytes: 0, totalBytes: 0, ok: 0, fails: [], dir: items[0].dir, current: '', index: 0 }; }
+    items.forEach(function (it) { up.queue.push(it); up.total++; up.totalBytes += it.file.size; });
+    if (!up.running) { up.running = true; nextUpload(); } else renderTray(0);
+  }
+
+  function renderTray(curBytes) {
+    var t = $('tray'); t.classList.remove('hidden'); t.textContent = '';
+    var pct = up.totalBytes ? Math.min(100, Math.round((up.doneBytes + curBytes) / up.totalBytes * 100)) : 100;
+    var l1 = el('div', 'l1'); l1.appendChild(el('span', 'grow', '上傳中 ' + Math.min(up.index, up.total) + ' / ' + up.total + '（' + pct + '%）'));
+    var c = el('button', 'btn', '取消'); c.addEventListener('click', cancelUpload); l1.appendChild(c);
+    t.appendChild(l1); t.appendChild(el('div', 'l2', up.current));
+    var bar = el('div', 'bar'); var i = el('i'); i.style.width = pct + '%'; bar.appendChild(i); t.appendChild(bar);
+  }
+
+  function cancelUpload() { up.cancelled = true; up.queue = []; if (up.xhr) up.xhr.abort(); }
+
+  function nextUpload() {
+    if (up.cancelled || !up.queue.length) return finishUpload();
+    var it = up.queue.shift(); up.index++; up.current = it.file.name; renderTray(0);
+    var url = '/api/upload?path=' + enc(it.dir) + '&name=' + enc(it.file.name) + '&conflict=' + it.conflict + '&mtime=' + (it.file.lastModified || 0);
+    var x = new XMLHttpRequest(); up.xhr = x;
+    x.open('PUT', url); x.setRequestHeader('X-PFS', '1');
+    x.upload.onprogress = function (ev) { if (ev.lengthComputable) renderTray(ev.loaded); };
+    x.onload = function () {
+      var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status >= 200 && x.status < 300) { up.ok++; up.doneBytes += it.file.size; }
+      else { up.fails.push(it.file.name + '：' + errText({ code: j.error, status: x.status })); up.doneBytes += it.file.size; }
+      nextUpload();
+    };
+    x.onerror = function () { up.fails.push(it.file.name + '：連線中斷'); up.doneBytes += it.file.size; nextUpload(); };
+    x.onabort = function () { finishUpload(); };
+    x.send(it.file); // streamed from disk, not read into memory
+  }
+
+  function finishUpload() {
+    if (!up.running) return;
+    up.running = false; up.active = false; up.xhr = null;
+    $('tray').classList.add('hidden');
+    var msg = up.cancelled ? '已取消上傳（完成 ' + up.ok + ' 個）' : '已上傳 ' + up.ok + ' 個檔案';
+    if (up.fails.length) toast(msg + '，' + up.fails.length + ' 個失敗。' + up.fails[0], true); else toast(msg);
+    if (state.path === up.dir) reload();
+  }
+
+  // ---------------------------------------------------------- drag & drop
+
+  var dragDepth = 0;
+  function hasFiles(ev) { return ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') >= 0; }
+  window.addEventListener('dragenter', function (ev) {
+    if (!hasFiles(ev)) return; ev.preventDefault(); dragDepth++;
+    var d = $('drop'); d.textContent = state.writable ? '放開滑鼠，上傳到「' + (state.path === '/' ? '內部儲存' : state.path.split('/').pop()) + '」' : '手機端是唯讀模式，無法上傳';
+    d.classList.remove('hidden');
+  });
+  window.addEventListener('dragover', function (ev) { if (hasFiles(ev)) ev.preventDefault(); });
+  window.addEventListener('dragleave', function (ev) { if (!hasFiles(ev)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('drop').classList.add('hidden'); });
+  window.addEventListener('drop', function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault(); dragDepth = 0; $('drop').classList.add('hidden');
+    var files = [], hadDir = false, items = ev.dataTransfer.items;
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      for (var i = 0; i < items.length; i++) {
+        var entry = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
+        if (entry && entry.isDirectory) { hadDir = true; continue; }
+        var f = items[i].getAsFile(); if (f) files.push(f);
+      }
+    } else files = Array.prototype.slice.call(ev.dataTransfer.files);
+    if (hadDir) toast('暫時不支援直接上傳資料夾。請在資料夾裡全選檔案再拖進來。', true);
+    startUpload(files);
+  });
+
+  // --------------------------------------------------------------- preview
+
+  var lb = { items: [], i: 0, opener: null };
+
+  function openPreview(items, index, opener) {
+    lb.items = items; lb.i = Math.max(0, index); lb.opener = opener || null;
+    $('lb').classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    showPreview();
+    $('lb-close').focus();
+  }
+  function closePreview() {
+    $('lb').classList.add('hidden');
+    $('lb-stage').textContent = ''; // drops the <video>/<audio> so playback and downloading stop
+    document.body.style.overflow = '';
+    if (lb.opener && document.contains(lb.opener)) lb.opener.focus();
+  }
+  function stepPreview(d) {
+    if (lb.items.length < 2) return;
+    lb.i = (lb.i + d + lb.items.length) % lb.items.length;
+    showPreview();
+  }
+  function showPreview() {
+    var e = lb.items[lb.i], stage = $('lb-stage'), url = dlUrl(e, true), k = kindOf(e.name), node;
+    stage.textContent = '';
+    function fail() {
+      stage.textContent = '';
+      var f = el('div', 'fail', '瀏覽器無法顯示這種格式。');
+      var a = el('a', null, '下載後開啟'); a.href = dlUrl(e, false); a.setAttribute('download', e.name);
+      f.appendChild(document.createElement('br')); f.appendChild(a); stage.appendChild(f);
+    }
+    if (k === 'image') { node = el('img'); node.alt = e.name; }
+    else if (k === 'video') { node = el('video'); node.controls = true; node.autoplay = true; node.playsInline = true; }
+    else { node = el('audio'); node.controls = true; node.autoplay = true; }
+    node.addEventListener('error', fail);
+    node.src = url;
+    stage.appendChild(node);
+    $('lb-title').textContent = e.name;
+    $('lb-pos').textContent = lb.items.length > 1 ? (lb.i + 1) + ' / ' + lb.items.length : '';
+    var dl = $('lb-dl'); dl.href = dlUrl(e, false); dl.setAttribute('download', e.name);
+    $('lb-prev').classList.toggle('hidden', lb.items.length < 2);
+    $('lb-next').classList.toggle('hidden', lb.items.length < 2);
+  }
+
+  $('lb-close').addEventListener('click', closePreview);
+  $('lb-prev').addEventListener('click', function () { stepPreview(-1); });
+  $('lb-next').addEventListener('click', function () { stepPreview(1); });
+  $('lb-stage').addEventListener('click', function (ev) { if (ev.target === $('lb-stage')) closePreview(); });
+
+  // ---------------------------------------------------------------- events
+
+  document.addEventListener('keydown', function (ev) {
+    if (!$('lb').classList.contains('hidden')) {
+      if (ev.key === 'Escape') { closePreview(); ev.preventDefault(); }
+      else if (ev.key === 'ArrowLeft') { stepPreview(-1); ev.preventDefault(); }
+      else if (ev.key === 'ArrowRight') { stepPreview(1); ev.preventDefault(); }
+      return;
+    }
+    var t = ev.target || {}, tag = t.tagName || '';
+    // A focused checkbox must not block the shortcuts (you just ticked it); text fields and menus must.
+    var typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && t.type !== 'checkbox');
+    if (dlg.open || typing || !state.writable) return;
+    var items = selected();
+    if (ev.key === 'Delete' && items.length) { ev.preventDefault(); doDelete(items); }
+    else if (ev.key === 'F2' && items.length === 1) { ev.preventDefault(); doRename(items[0]); }
+  });
+
+  document.querySelectorAll('[data-sort]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-sort');
+      if (state.sort === k) state.dir = -state.dir; else { state.sort = k; state.dir = 1; }
+      renderList();
+    });
+  });
+  $('sort').addEventListener('change', function () {
+    var p = this.value.split(':'); state.sort = p[0]; state.dir = parseInt(p[1], 10); renderList();
+  });
+  $('filter').addEventListener('input', function (e) { state.filter = e.target.value; renderList(); });
+  $('filter').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); runSearch(); }
+    else if (ev.key === 'Escape' && this.value) { this.value = ''; state.filter = ''; renderList(); }
+  });
+  $('selall').addEventListener('change', function () {
+    var on = this.checked;
+    visibleEntries().forEach(function (e) { var k = fullPath(e); if (on) state.sel[k] = e; else delete state.sel[k]; });
+    syncSelection();
+  });
+  $('btn-up').addEventListener('click', function () { $('file-in').click(); });
+  $('file-in').addEventListener('change', function () { startUpload(Array.prototype.slice.call(this.files)); this.value = ''; });
+  $('btn-mkdir').addEventListener('click', doMkdir);
+
+  function setView(v) {
+    state.view = v; store('pfs_view', v);
+    $('v-list').setAttribute('aria-pressed', v === 'list');
+    $('v-grid').setAttribute('aria-pressed', v === 'grid');
+    if (state.entries.length || $('body').children.length) renderList();
+  }
+  $('v-list').addEventListener('click', function () { setView('list'); });
+  $('v-grid').addEventListener('click', function () { setView('grid'); });
+  window.addEventListener('hashchange', load);
+
+  var saved = store('pfs_view');
+  if (saved === 'grid') { state.view = 'grid'; $('v-list').setAttribute('aria-pressed', 'false'); $('v-grid').setAttribute('aria-pressed', 'true'); }
+
+  loadInfo();
+  load();
+})();
+</script>
+</body>
+</html>
