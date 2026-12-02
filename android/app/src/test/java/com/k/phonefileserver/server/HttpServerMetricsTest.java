@@ -45,4 +45,30 @@ public class HttpServerMetricsTest {
             server.stop();
         }
     }
+
+    @Test
+    public void countsDistinctClientAddressesInsteadOfConcurrentSockets() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+
+        HttpServer server = new HttpServer(port, (request, response) ->
+                response.text(200, "ok"));
+        try {
+            server.start();
+            try (Socket first = new Socket("127.0.0.1", server.getListeningPort());
+                 Socket second = new Socket("127.0.0.1", server.getListeningPort())) {
+                long deadline = System.currentTimeMillis() + 2000;
+                while (server.getMetrics().getConnectionCount() < 2 && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(10);
+                }
+
+                assertTrue(server.getMetrics().getConnectionCount() >= 2);
+                assertTrue(server.getMetrics().getClientCount() == 1);
+            }
+        } finally {
+            server.stop();
+        }
+    }
 }

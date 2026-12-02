@@ -207,9 +207,9 @@ public final class FileApi implements HttpServer.Handler {
     private void transferStatus(HttpServer.Response res) throws IOException {
         long received = metrics == null ? 0 : metrics.getReceivedBytes();
         long sent = metrics == null ? 0 : metrics.getSentBytes();
-        int connections = metrics == null ? 0 : metrics.getConnections();
+        int clients = metrics == null ? 0 : metrics.getClientCount();
         res.json(200, "{\"receivedBytes\":" + received + ",\"sentBytes\":" + sent
-                + ",\"connections\":" + connections + "}");
+                + ",\"clients\":" + clients + "}");
     }
 
     // ------------------------------------------------------------------ list

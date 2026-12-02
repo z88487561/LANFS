@@ -224,7 +224,7 @@
         upRate = Math.max(0, s.receivedBytes - lastTraffic.received) / seconds;
       }
       lastTraffic = { time: now, sent: s.sentBytes, received: s.receivedBytes };
-      $('traffic').textContent = '連線 ' + s.connections + ' 個 · 手機傳出 ' + fmtBytes(s.sentBytes) +
+      $('traffic').textContent = '用戶端 ' + s.clients + ' 台 · 手機傳出 ' + fmtBytes(s.sentBytes) +
         '（' + fmtBytes(downRate) + '/s）· 手機收到 ' + fmtBytes(s.receivedBytes) + '（' + fmtBytes(upRate) + '/s）';
     }).catch(function (e) {
       $('traffic').textContent = '流量統計讀取失敗：' + String(e.message || e);

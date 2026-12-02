@@ -119,7 +119,7 @@ public class FileServerPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("sentBytes", metrics == null ? 0 : metrics.getSentBytes());
         result.put("receivedBytes", metrics == null ? 0 : metrics.getReceivedBytes());
-        result.put("connections", metrics == null ? 0 : metrics.getConnections());
+        result.put("clients", metrics == null ? 0 : metrics.getClientCount());
         call.resolve(result);
     }
 

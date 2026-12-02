@@ -17,6 +17,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -352,9 +353,21 @@ public final class HttpServer {
             return sentBytes.get();
         }
 
-        public int getConnections() {
+        public int getConnectionCount() {
             Set<Socket> current = connections;
             return current == null ? 0 : current.size();
+        }
+
+        public int getClientCount() {
+            Set<Socket> current = connections;
+            if (current == null) return 0;
+            Set<String> clients = new HashSet<>();
+            for (Socket socket : current) {
+                if (!socket.isClosed() && socket.getInetAddress() != null) {
+                    clients.add(socket.getInetAddress().getHostAddress());
+                }
+            }
+            return clients.size();
         }
     }
 

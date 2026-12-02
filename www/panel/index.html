@@ -725,7 +725,7 @@
         receivedRate = Math.max(0, j.receivedBytes - lastTraffic.received) / seconds;
       }
       lastTraffic = { time: now, sent: j.sentBytes, received: j.receivedBytes };
-      $('traffic').textContent = '連線 ' + j.connections + ' · ↓ ' + fmtSize(j.sentBytes) + ' (' + fmtSize(sentRate) + '/s) · ↑ ' +
+      $('traffic').textContent = '用戶端 ' + j.clients + ' · ↓ ' + fmtSize(j.sentBytes) + ' (' + fmtSize(sentRate) + '/s) · ↑ ' +
         fmtSize(j.receivedBytes) + ' (' + fmtSize(receivedRate) + '/s)';
     }).catch(function (e) {
       $('traffic').textContent = '流量統計讀取失敗：' + errText(e);
