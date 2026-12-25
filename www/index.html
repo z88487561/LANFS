@@ -138,6 +138,9 @@
     return;
   }
   var status = null, busy = false;
+  var openQrUrls = {};
+  var qrCache = {};
+  var qrGenerating = {};
 
   var KIND = { hotspot: '可能是熱點', wifi: 'Wi-Fi', usb: 'USB 網路共享', ethernet: '有線網路', other: '其他網路' };
 
@@ -211,15 +214,38 @@
         var image = document.createElement('img'); image.alt = '連線網址 QR Code';
         var warning = document.createElement('span'); warning.className = 'tag'; warning.textContent = '掃描後仍需由手機核准連線。';
         qr.appendChild(image); qr.appendChild(warning);
-        qrButton.addEventListener('click', function () {
-          if (!qr.classList.contains('hidden')) { qr.classList.add('hidden'); return; }
+        function showQr() {
+          if (!openQrUrls[u.url]) return;
+          if (qrCache[u.url]) {
+            image.src = qrCache[u.url];
+            qr.classList.remove('hidden');
+            return;
+          }
+          if (qrGenerating[u.url]) return;
+          qrGenerating[u.url] = true;
           qrButton.disabled = true;
           FileServer.generateQrCode({ text: u.url }).then(function (result) {
-            image.src = result.dataUrl;
-            qr.classList.remove('hidden');
+            qrCache[u.url] = result.dataUrl;
+            if (openQrUrls[u.url]) {
+              image.src = result.dataUrl;
+              qr.classList.remove('hidden');
+            }
           }).catch(function (e) {
             showError(String(e.message || e));
-          }).then(function () { qrButton.disabled = false; });
+          }).then(function () {
+            qrGenerating[u.url] = false;
+            qrButton.disabled = false;
+          });
+        }
+        if (openQrUrls[u.url]) showQr();
+        qrButton.addEventListener('click', function () {
+          if (openQrUrls[u.url]) {
+            delete openQrUrls[u.url];
+            qr.classList.add('hidden');
+            return;
+          }
+          openQrUrls[u.url] = true;
+          showQr();
         });
         actions.appendChild(qrButton); actions.appendChild(b);
         row.appendChild(txt); row.appendChild(actions);
