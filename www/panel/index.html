@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LANFS</title>
 <style>
   :root {
@@ -155,13 +155,46 @@
   #lb .nav.prev { left: .75rem; } #lb .nav.next { right: .75rem; }
 
   @media (max-width: 640px) {
-    .row { grid-template-columns: minmax(0, 1fr) 5rem 2.5rem; }
-    .list.selectable .row { grid-template-columns: 1.5rem minmax(0, 1fr) 5rem 2.5rem; }
-    .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.5rem 6.25rem; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body { font-size: 14px; }
+    .shell { padding: 0 .75rem; }
+    header.top { align-items: flex-start; flex-wrap: wrap; gap: .35rem .55rem; padding-top: .65rem; }
+    header.top .grow { flex-basis: 100%; height: 0; }
+    header.top .traffic { order: 4; width: 100%; white-space: normal; }
+    .crumbs { font-size: 1.12rem; padding: .35rem 0 .7rem; }
+    .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
+    .tools .wtools { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: .45rem; }
+    .tools .wtools.hidden { display: none; }
+    .tools .wtools .btn { width: 100%; min-height: 2.65rem; }
+    .tools input[type=search] { grid-column: 1 / -1; width: 100%; max-width: none; min-height: 2.65rem; }
+    .tools select { width: 100%; min-height: 2.65rem; }
+    .tools .seg { justify-self: stretch; }
+    .tools .seg button { flex: 1; min-height: 2.5rem; }
+    #toggle-select-all { min-height: 2.5rem; }
+    .tools .count { grid-column: 1 / -1; }
+    .row { grid-template-columns: minmax(0, 1fr) 4.25rem 2.75rem; gap: .45rem; padding: .25rem .55rem; min-height: 3.25rem; }
+    .list.selectable .row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.25rem 2.75rem; gap: .35rem; }
+    .list.w .row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.25rem 5.25rem; gap: .35rem; }
     .row .when, .head .when { display: none; }
-    .crumbs { font-size: 1.25rem; }
+    .head { min-height: 2.5rem; }
+    .name { gap: .45rem; }
+    .ico { width: 2rem; height: 2rem; }
+    .ib { width: 2.35rem; height: 2.35rem; }
+    .num { font-size: .78rem; }
+    footer { font-size: .75rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    #hint { width: 100%; }
+    #tray { right: .5rem; bottom: max(.5rem, env(safe-area-inset-bottom)); }
     #lb .stage { padding: 0 .5rem 1rem; }
     #lb .nav { display: none; }
+  }
+
+  @media (max-width: 380px) {
+    .shell { padding-inline: .5rem; }
+    .tools { grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto); }
+    .tools .seg button { padding-inline: .45rem; }
+    .row { grid-template-columns: minmax(0, 1fr) 3.75rem 2.5rem; }
+    .list.selectable .row { grid-template-columns: 1.35rem minmax(0, 1fr) 3.75rem 2.5rem; }
+    .list.w .row { grid-template-columns: 1.35rem minmax(0, 1fr) 3.75rem 5rem; }
   }
 </style>
 </head>
