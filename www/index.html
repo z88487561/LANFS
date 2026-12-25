@@ -82,8 +82,13 @@
     <div class="traffic" id="traffic">流量統計讀取中…</div>
     <ol>
       <li>電腦先連上這支手機的熱點（或同一個 Wi-Fi）</li>
-      <li>複製完整網址（含 <code>?t=</code> 後面的連線碼）貼到電腦瀏覽器</li>
+      <li>複製網址貼到電腦瀏覽器，然後在本機核准連線</li>
     </ol>
+  </div>
+
+  <div class="card hidden" id="approvalCard">
+    <h2>等待核准的裝置</h2>
+    <div id="approvals"></div>
   </div>
 
   <div class="card">
@@ -93,15 +98,7 @@
       <input id="port" type="number" min="1024" max="65535" value="8080" inputmode="numeric">
     </div>
     <div class="meta" id="root"></div>
-    <div class="row" style="margin-top:.8rem">
-      <label>連線碼變更後，舊網址會失效</label>
-      <button class="secondary small" id="regen">重新產生</button>
-    </div>
-    <div class="row" style="margin-top:.8rem">
-      <label for="writable">允許電腦修改檔案（上傳、改名、刪除）</label>
-      <input id="writable" type="checkbox">
-    </div>
-    <div class="meta danger hidden" id="writeWarn">開啟後，任何拿到連線網址的人都能刪除或覆蓋手機檔案，刪除後無法復原。</div>
+    <div class="meta">連線不再使用連線碼；每台裝置需由這支手機核准。</div>
   </div>
 
 <script>
@@ -119,7 +116,7 @@
     $('sub').textContent = '請重新建置或更新 LANFS App。';
     return;
   }
-  var status = null, busy = false, writableSynced = false;
+  var status = null, busy = false;
 
   var KIND = { hotspot: '可能是熱點', wifi: 'Wi-Fi', usb: 'USB 網路共享', ethernet: '有線網路', other: '其他網路' };
 
@@ -158,12 +155,9 @@
     $('needAccess').classList.toggle('hidden', !needAccess);
     $('urlCard').classList.toggle('hidden', !on);
     $('port').disabled = on;
-    $('regen').disabled = on;
-    $('writable').disabled = on;
-    if (on || !writableSynced) { $('writable').checked = !s.readOnly; writableSynced = true; }
-    $('writeWarn').classList.toggle('hidden', !$('writable').checked);
     if (document.activeElement !== $('port')) $('port').value = s.port;
     $('root').textContent = '分享範圍：' + s.root;
+    renderApprovals(s.approvals || []);
 
     if (!s.notificationGranted && on) {
       showError('通知權限未開啟：伺服器仍在執行，但狀態通知不會顯示。');
@@ -188,7 +182,7 @@
         var qrButton = document.createElement('button'); qrButton.className = 'secondary small'; qrButton.textContent = 'QR';
         var qr = document.createElement('div'); qr.className = 'qr hidden';
         var image = document.createElement('img'); image.alt = '連線網址 QR Code';
-        var warning = document.createElement('span'); warning.className = 'tag'; warning.textContent = 'QR 含連線碼，請勿分享給不信任的人。';
+        var warning = document.createElement('span'); warning.className = 'tag'; warning.textContent = '掃描後仍需由手機核准連線。';
         qr.appendChild(image); qr.appendChild(warning);
         qrButton.addEventListener('click', function () {
           if (!qr.classList.contains('hidden')) { qr.classList.add('hidden'); return; }
@@ -238,6 +232,34 @@
     return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + units[i];
   }
 
+  function renderApprovals(items) {
+    var card = $('approvalCard'), box = $('approvals');
+    card.classList.toggle('hidden', !items.length);
+    box.textContent = '';
+    items.forEach(function (a) {
+      var row = document.createElement('div'); row.className = 'url';
+      var info = document.createElement('div'); info.className = 'txt';
+      info.textContent = (a.address || '未知裝置') + ' · ' + (a.userAgent || '未知瀏覽器');
+      var writable = document.createElement('input'); writable.type = 'checkbox';
+      var writableLabel = document.createElement('label'); writableLabel.appendChild(writable); writableLabel.appendChild(document.createTextNode('允許修改檔案'));
+      var minutes = document.createElement('input'); minutes.type = 'number'; minutes.min = '1'; minutes.max = '30'; minutes.value = '10'; minutes.style.width = '4.5rem';
+      var approve = document.createElement('button'); approve.textContent = '核准';
+      approve.addEventListener('click', function () {
+        FileServer.approveConnection({ id: a.id, writable: writable.checked,
+          minutes: Math.max(1, Math.min(30, parseInt(minutes.value, 10) || 10)) })
+          .then(function (s) { status = s; render(); }).catch(function (e) { showError(String(e.message || e)); });
+      });
+      var reject = document.createElement('button'); reject.className = 'secondary'; reject.textContent = '拒絕';
+      reject.addEventListener('click', function () {
+        FileServer.rejectConnection({ id: a.id }).then(function (s) { status = s; render(); })
+          .catch(function (e) { showError(String(e.message || e)); });
+      });
+      var controls = document.createElement('div'); controls.className = 'actions';
+      controls.appendChild(document.createTextNode('分鐘：')); controls.appendChild(minutes); controls.appendChild(approve); controls.appendChild(reject);
+      row.appendChild(info); row.appendChild(writableLabel); row.appendChild(controls); box.appendChild(row);
+    });
+  }
+
   function refresh() {
     return FileServer.getStatus().then(function (s) { status = s; render(); refreshTraffic(); }).catch(function (e) { showError(String(e.message || e)); });
   }
@@ -249,7 +271,7 @@
     if (status.running) p = FileServer.stop();
     else {
       var port = parseInt($('port').value, 10);
-      p = FileServer.start({ port: port, readOnly: !$('writable').checked });
+      p = FileServer.start({ port: port, readOnly: false });
     }
     p.then(function (s) { status = s; })
      .catch(function (e) { showError(String(e.message || e)); return FileServer.getStatus().then(function (s) { status = s; }); })
@@ -266,17 +288,9 @@
     }).catch(function (e) { showError(String(e.message || e)); });
   });
 
-  $('writable').addEventListener('change', function () {
-    $('writeWarn').classList.toggle('hidden', !this.checked);
-  });
-
-  $('regen').addEventListener('click', function () {
-    FileServer.regenerateToken().then(function (s) { status = s; render(); })
-      .catch(function (e) { showError(String(e.message || e)); });
-  });
-
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
   trafficTimer = setInterval(function () { if (!document.hidden) refreshTraffic(); }, 2000);
+  setInterval(function () { if (!document.hidden) refresh(); }, 1500);
   refresh();
 })();
 </script>

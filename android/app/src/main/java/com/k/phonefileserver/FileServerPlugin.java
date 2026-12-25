@@ -23,6 +23,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.k.phonefileserver.server.HttpServer;
+import com.k.phonefileserver.server.FileApi;
 import com.k.phonefileserver.server.NetUtil;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -94,6 +95,15 @@ public class FileServerPlugin extends Plugin {
         o.put("notificationGranted", notificationGranted());
         o.put("sdk", Build.VERSION.SDK_INT);
         if (FileServerService.lastError != null) o.put("error", FileServerService.lastError);
+        JSArray approvals = new JSArray();
+        for (FileApi.PendingApproval pending : FileApi.pendingApprovals()) {
+            JSObject a = new JSObject();
+            a.put("id", pending.id);
+            a.put("address", pending.address);
+            a.put("userAgent", pending.userAgent);
+            approvals.put(a);
+        }
+        o.put("approvals", approvals);
 
         JSArray urls = new JSArray();
         for (NetUtil.Addr a : NetUtil.list()) {
@@ -101,11 +111,33 @@ public class FileServerPlugin extends Plugin {
             u.put("iface", a.iface);
             u.put("ip", a.ip);
             u.put("kind", a.kind);
-            u.put("url", "http://" + a.ip + ":" + shownPort + "/?t=" + token);
+            u.put("url", "http://" + a.ip + ":" + shownPort + "/");
             urls.put(u);
         }
         o.put("urls", urls);
         return o;
+    }
+
+    @PluginMethod
+    public void approveConnection(PluginCall call) {
+        String id = call.getString("id");
+        boolean writable = call.getBoolean("writable", false);
+        int minutes = call.getInt("minutes", 10);
+        if (id == null || !FileApi.approve(id, writable, minutes)) {
+            call.reject("找不到這筆待核准連線", "NOT_FOUND");
+            return;
+        }
+        call.resolve(buildStatus());
+    }
+
+    @PluginMethod
+    public void rejectConnection(PluginCall call) {
+        String id = call.getString("id");
+        if (id == null || !FileApi.reject(id)) {
+            call.reject("找不到這筆待核准連線", "NOT_FOUND");
+            return;
+        }
+        call.resolve(buildStatus());
     }
 
     @PluginMethod

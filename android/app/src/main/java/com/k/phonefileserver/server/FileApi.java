@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.security.SecureRandom;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -28,6 +30,63 @@ import java.util.zip.ZipOutputStream;
  * No Android imports, so this runs on a plain JVM for testing.
  */
 public final class FileApi implements HttpServer.Handler {
+
+    public static final class PendingApproval {
+        public final String id;
+        public final String address;
+        public final String userAgent;
+        public final long createdAt;
+
+        PendingApproval(String id, String address, String userAgent, long createdAt) {
+            this.id = id;
+            this.address = address;
+            this.userAgent = userAgent;
+            this.createdAt = createdAt;
+        }
+    }
+
+    private static final class Session {
+        final boolean writable;
+        final long expiresAt;
+        Session(boolean writable, long expiresAt) { this.writable = writable; this.expiresAt = expiresAt; }
+    }
+
+    private static final Map<String, PendingApproval> pendingApprovals = new ConcurrentHashMap<>();
+    private static final Map<String, String> approvalResults = new ConcurrentHashMap<>();
+    private static final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private static final SecureRandom random = new SecureRandom();
+    private static final String PENDING_COOKIE = "lanfs_pending";
+    private static final String SESSION_COOKIE = "lanfs_session";
+
+    private static String randomId(int bytes) {
+        byte[] b = new byte[bytes];
+        random.nextBytes(b);
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(Character.forDigit((x & 0xf), 16)).append(Character.forDigit(((x >>> 4) & 0xf), 16));
+        return s.toString();
+    }
+
+    public static List<PendingApproval> pendingApprovals() {
+        long cutoff = System.currentTimeMillis() - 5 * 60 * 1000L;
+        pendingApprovals.entrySet().removeIf(e -> e.getValue().createdAt < cutoff);
+        return new ArrayList<>(pendingApprovals.values());
+    }
+
+    public static boolean approve(String id, boolean writable, int minutes) {
+        PendingApproval pending = pendingApprovals.get(id);
+        if (pending == null) return false;
+        int duration = Math.max(1, Math.min(30, minutes));
+        approvalResults.put(id, randomId(24));
+        approvalResults.put(id + ":writable", writable ? "1" : "0");
+        approvalResults.put(id + ":expires", String.valueOf(System.currentTimeMillis() + duration * 60 * 1000L));
+        return true;
+    }
+
+    public static boolean reject(String id) {
+        if (!pendingApprovals.containsKey(id)) return false;
+        approvalResults.put(id, "rejected");
+        return true;
+    }
 
     public interface Assets {
         /** Returns the file bytes, or null if it does not exist. Path is relative, e.g. "panel/index.html". */
@@ -78,8 +137,13 @@ public final class FileApi implements HttpServer.Handler {
 
     @Override
     public void handle(HttpServer.Request req, HttpServer.Response res) throws Exception {
+        if (req.path.equals("/api/approval/status")) {
+            approvalStatus(req, res);
+            return;
+        }
         if (req.method.equals("POST") && req.path.equals("/api/archive")) {
-            if (!authorized(req)) {
+            String legacyCookie = req.header("cookie");
+            if (!sessionAuthorized(req) && (legacyCookie == null || !legacyCookie.contains(COOKIE + "=" + token))) {
                 res.json(401, "{\"error\":\"unauthorized\"}");
                 return;
             }
@@ -94,17 +158,16 @@ public final class FileApi implements HttpServer.Handler {
         String p = req.path;
 
         if (p.equals("/") || p.equals("/index.html")) {
-            String qt = req.query.get("t");
-            if (qt != null && same(qt, token)) {
-                // First visit via the link shown on the phone: remember the token, then clean the URL.
-                res.cookie(COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000");
-                res.header("Cache-Control", "no-store");
-                res.redirect("/");
-                return;
-            }
             res.header("Cache-Control", "no-store");
-            if (!authorized(req)) {
-                res.send(401, "text/html; charset=utf-8", LOCKED_PAGE.getBytes(StandardCharsets.UTF_8));
+            if (!sessionAuthorized(req)) {
+                String pendingId = req.cookie(PENDING_COOKIE);
+                if (pendingId == null || !pendingApprovals.containsKey(pendingId)) {
+                    pendingId = randomId(12);
+                    pendingApprovals.put(pendingId, new PendingApproval(pendingId,
+                            req.remoteAddress, req.header("user-agent"), System.currentTimeMillis()));
+                }
+                res.cookie(PENDING_COOKIE + "=" + pendingId + "; Path=/; HttpOnly; SameSite=Strict");
+                res.send(200, "text/html; charset=utf-8", APPROVAL_PAGE.getBytes(StandardCharsets.UTF_8));
                 return;
             }
             byte[] page = assets.read("panel/index.html");
@@ -122,7 +185,7 @@ public final class FileApi implements HttpServer.Handler {
         }
 
         if (p.startsWith("/api/")) {
-            if (!authorized(req)) {
+            if (!sessionAuthorized(req)) {
                 res.json(401, "{\"error\":\"unauthorized\"}");
                 return;
             }
@@ -157,12 +220,62 @@ public final class FileApi implements HttpServer.Handler {
     // ------------------------------------------------------------------ auth
 
     private boolean authorized(HttpServer.Request req) {
+        return sessionAuthorized(req);
+    }
+
+    private boolean sessionAuthorized(HttpServer.Request req) {
+        String id = req.cookie(SESSION_COOKIE);
+        if (id == null) return false;
+        Session session = sessions.get(id);
+        if (session != null) {
+            if (session.expiresAt <= System.currentTimeMillis()) {
+                sessions.remove(id);
+                return false;
+            }
+            return true;
+        }
         String c = req.cookie(COOKIE);
-        if (c != null && same(c, token)) return true;
+        if (c != null && c.equals(token)) return true;
         String h = req.header("x-token");
-        if (h != null && same(h, token)) return true;
+        if (h != null && h.equals(token)) return true;
         String q = req.query.get("t");
-        return q != null && same(q, token);
+        return q != null && q.equals(token);
+    }
+
+    private boolean sessionWritable(HttpServer.Request req) {
+        String id = req.cookie(SESSION_COOKIE);
+        Session session = id == null ? null : sessions.get(id);
+        if (session != null) return session.writable && session.expiresAt > System.currentTimeMillis();
+        String c = req.cookie(COOKIE), h = req.header("x-token");
+        return !readOnly && ((c != null && same(c, token)) || (h != null && same(h, token)));
+    }
+
+    private void approvalStatus(HttpServer.Request req, HttpServer.Response res) throws Exception {
+        String id = req.cookie(PENDING_COOKIE);
+        if (id == null) {
+            res.json(404, "{\"status\":\"not_found\"}");
+            return;
+        }
+        String result = approvalResults.get(id);
+        if ("rejected".equals(result)) {
+            pendingApprovals.remove(id);
+            res.json(200, "{\"status\":\"rejected\"}");
+            return;
+        }
+        if (result == null) {
+            res.json(200, "{\"status\":\"pending\"}");
+            return;
+        }
+        boolean writable = "1".equals(approvalResults.get(id + ":writable"));
+        long expires = Long.parseLong(approvalResults.get(id + ":expires"));
+        sessions.put(result, new Session(writable, expires));
+        res.cookie(SESSION_COOKIE + "=" + result + "; Path=/; HttpOnly; SameSite=Strict");
+        res.cookie(PENDING_COOKIE + "=; Path=/; HttpOnly; Max-Age=0");
+        pendingApprovals.remove(id);
+        approvalResults.remove(id);
+        approvalResults.remove(id + ":writable");
+        approvalResults.remove(id + ":expires");
+        res.json(200, "{\"status\":\"approved\",\"writable\":" + writable + "}");
     }
 
     private static boolean same(String a, String b) {
@@ -544,13 +657,11 @@ public final class FileApi implements HttpServer.Handler {
             res.json(405, "{\"error\":\"method_not_allowed\"}");
             return;
         }
-        // Writes accept only the cookie / header token, never the ?t= query token.
-        String c = req.cookie(COOKIE), h = req.header("x-token");
-        if (!((c != null && same(c, token)) || (h != null && same(h, token)))) {
+        if (!sessionAuthorized(req)) {
             res.json(401, "{\"error\":\"unauthorized\"}");
             return;
         }
-        if (readOnly) {
+        if (!sessionWritable(req)) {
             res.json(403, "{\"error\":\"read_only\"}");
             return;
         }
@@ -1011,10 +1122,12 @@ public final class FileApi implements HttpServer.Handler {
         return sb.append('"').toString();
     }
 
-    private static final String LOCKED_PAGE = "<!doctype html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>需要連線網址</title>"
+    private static final String APPROVAL_PAGE = "<!doctype html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>等待手機核准</title>"
             + "<style>body{font:16px/1.7 system-ui,'Noto Sans TC','Microsoft JhengHei',sans-serif;max-width:30rem;margin:12vh auto;padding:0 1.25rem;color:#1b2220}"
-            + "code{background:#e9ece8;padding:.1em .4em;border-radius:4px}@media(prefers-color-scheme:dark){body{background:#121715;color:#e7ece9}code{background:#2a3330}}</style></head>"
-            + "<body><h1>需要連線網址</h1><p>這支手機的檔案伺服器已在執行，但這個瀏覽器還沒有授權。</p>"
-            + "<p>請在手機 App 上複製完整網址（結尾帶有 <code>?t=…</code>），貼到這裡的網址列。</p></body></html>";
+            + "@media(prefers-color-scheme:dark){body{background:#121715;color:#e7ece9}}</style></head>"
+            + "<body><h1>等待手機核准</h1><p>請在手機上的 LANFS App 核准這台裝置的連線。</p>"
+            + "<p id=\"state\">等待核准中…</p><script>setInterval(function(){fetch('/api/approval/status',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(s){"
+            + "if(s.status==='approved'){document.getElementById('state').textContent='已核准，正在連線…';location.reload()}"
+            + "else if(s.status==='rejected'){document.getElementById('state').textContent='手機端已拒絕連線。'}}).catch(function(){})},1500)</script></body></html>";
 }
