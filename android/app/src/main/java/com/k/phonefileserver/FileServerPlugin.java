@@ -94,6 +94,8 @@ public class FileServerPlugin extends Plugin {
         o.put("storageGranted", storageGranted());
         o.put("notificationGranted", notificationGranted());
         o.put("sdk", Build.VERSION.SDK_INT);
+        o.put("disconnected", FileApi.isDisconnected());
+        o.put("connectedDevices", FileApi.connectedSessionCount());
         if (FileServerService.lastError != null) o.put("error", FileServerService.lastError);
         JSArray approvals = new JSArray();
         for (FileApi.PendingApproval pending : FileApi.pendingApprovals()) {
@@ -137,6 +139,18 @@ public class FileServerPlugin extends Plugin {
             call.reject("找不到這筆待核准連線", "NOT_FOUND");
             return;
         }
+        call.resolve(buildStatus());
+    }
+
+    @PluginMethod
+    public void disconnectAllConnections(PluginCall call) {
+        FileApi.disconnectAll();
+        call.resolve(buildStatus());
+    }
+
+    @PluginMethod
+    public void allowConnections(PluginCall call) {
+        FileApi.allowConnections();
         call.resolve(buildStatus());
     }
 

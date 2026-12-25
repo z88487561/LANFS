@@ -52,6 +52,18 @@
   .qr img { width: 9rem; height: 9rem; background: #fff; image-rendering: pixelated; }
   .traffic { color: var(--muted); font-size: .8125rem; margin-top: .75rem; }
 
+  .approval-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem;
+    padding: .85rem 0; border-top: 1px solid var(--line); }
+  .approval-row:first-child { border-top: 0; padding-top: 0; }
+  .approval-info { min-width: 0; overflow-wrap: anywhere; }
+  .approval-info .ua { display: block; color: var(--muted); font-size: .8rem; margin-top: .25rem; }
+  .approval-options { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+  .approval-options label { display: flex; align-items: center; gap: .35rem; }
+  .approval-actions { display: grid; grid-template-columns: auto minmax(4.5rem, 5.5rem) 1fr 1fr; gap: .5rem; align-items: center; }
+  .approval-actions button { width: 100%; padding: .65rem .5rem; }
+  .connection-actions { display: grid; gap: .65rem; }
+  .connection-actions .status { color: var(--muted); font-size: .85rem; }
+
   .row { display: flex; align-items: center; gap: .75rem; }
   .row label { flex: 1; }
   input[type=number] { font: inherit; width: 6.5rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); text-align: right; }
@@ -89,6 +101,15 @@
   <div class="card hidden" id="approvalCard">
     <h2>等待核准的裝置</h2>
     <div id="approvals"></div>
+  </div>
+
+  <div class="card hidden" id="connectionCard">
+    <h2>連線控制</h2>
+    <div class="connection-actions">
+      <div class="status" id="connectionStatus"></div>
+      <button class="secondary" id="disconnectAll">全部斷線</button>
+      <button class="hidden" id="allowConnections">重新允許連線</button>
+    </div>
   </div>
 
   <div class="card">
@@ -154,6 +175,12 @@
     var needAccess = !s.storageGranted;
     $('needAccess').classList.toggle('hidden', !needAccess);
     $('urlCard').classList.toggle('hidden', !on);
+    $('connectionCard').classList.toggle('hidden', !on);
+    $('disconnectAll').classList.toggle('hidden', !!s.disconnected);
+    $('allowConnections').classList.toggle('hidden', !s.disconnected);
+    $('connectionStatus').textContent = s.disconnected
+      ? '目前已封鎖所有裝置，既有及新裝置都不得連線。'
+      : '目前已核准裝置：' + (s.connectedDevices || 0) + ' 台。';
     $('port').disabled = on;
     if (document.activeElement !== $('port')) $('port').value = s.port;
     $('root').textContent = '分享範圍：' + s.root;
@@ -237,11 +264,15 @@
     card.classList.toggle('hidden', !items.length);
     box.textContent = '';
     items.forEach(function (a) {
-      var row = document.createElement('div'); row.className = 'url';
-      var info = document.createElement('div'); info.className = 'txt';
-      info.textContent = (a.address || '未知裝置') + ' · ' + (a.userAgent || '未知瀏覽器');
+      var row = document.createElement('div'); row.className = 'approval-row';
+      var info = document.createElement('div'); info.className = 'approval-info';
+      info.textContent = a.address || '未知裝置';
+      var ua = document.createElement('span'); ua.className = 'ua'; ua.textContent = a.userAgent || '未知瀏覽器';
+      info.appendChild(ua);
+      var options = document.createElement('div'); options.className = 'approval-options';
       var writable = document.createElement('input'); writable.type = 'checkbox';
       var writableLabel = document.createElement('label'); writableLabel.appendChild(writable); writableLabel.appendChild(document.createTextNode('允許修改檔案'));
+      options.appendChild(writableLabel);
       var minutes = document.createElement('input'); minutes.type = 'number'; minutes.min = '1'; minutes.max = '30'; minutes.value = '10'; minutes.style.width = '4.5rem';
       var approve = document.createElement('button'); approve.textContent = '核准';
       approve.addEventListener('click', function () {
@@ -254,9 +285,9 @@
         FileServer.rejectConnection({ id: a.id }).then(function (s) { status = s; render(); })
           .catch(function (e) { showError(String(e.message || e)); });
       });
-      var controls = document.createElement('div'); controls.className = 'actions';
+      var controls = document.createElement('div'); controls.className = 'approval-actions';
       controls.appendChild(document.createTextNode('分鐘：')); controls.appendChild(minutes); controls.appendChild(approve); controls.appendChild(reject);
-      row.appendChild(info); row.appendChild(writableLabel); row.appendChild(controls); box.appendChild(row);
+      row.appendChild(info); row.appendChild(options); row.appendChild(controls); box.appendChild(row);
     });
   }
 
@@ -286,6 +317,17 @@
         $('needText').textContent = '請在打開的系統設定中，允許「LANFS」存取所有檔案，然後回到這裡。';
       }
     }).catch(function (e) { showError(String(e.message || e)); });
+  });
+
+  $('disconnectAll').addEventListener('click', function () {
+    if (!confirm('確定要全部斷線？之後目前及新裝置都不得連線，直到重新允許連線。')) return;
+    FileServer.disconnectAllConnections().then(function (s) { status = s; render(); })
+      .catch(function (e) { showError(String(e.message || e)); });
+  });
+
+  $('allowConnections').addEventListener('click', function () {
+    FileServer.allowConnections().then(function (s) { status = s; render(); })
+      .catch(function (e) { showError(String(e.message || e)); });
   });
 
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });

@@ -54,6 +54,7 @@ public final class FileApi implements HttpServer.Handler {
     private static final Map<String, PendingApproval> pendingApprovals = new ConcurrentHashMap<>();
     private static final Map<String, String> approvalResults = new ConcurrentHashMap<>();
     private static final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private static volatile boolean disconnected = false;
     private static final SecureRandom random = new SecureRandom();
     private static final String PENDING_COOKIE = "lanfs_pending";
     private static final String SESSION_COOKIE = "lanfs_session";
@@ -72,7 +73,39 @@ public final class FileApi implements HttpServer.Handler {
         return new ArrayList<>(pendingApprovals.values());
     }
 
+    public static void resetServerAccess() {
+        disconnected = false;
+        pendingApprovals.clear();
+        approvalResults.clear();
+        sessions.clear();
+    }
+
+    public static void disconnectAll() {
+        disconnected = true;
+        pendingApprovals.clear();
+        approvalResults.clear();
+        sessions.clear();
+    }
+
+    public static void allowConnections() {
+        disconnected = false;
+        pendingApprovals.clear();
+        approvalResults.clear();
+        sessions.clear();
+    }
+
+    public static boolean isDisconnected() {
+        return disconnected;
+    }
+
+    public static int connectedSessionCount() {
+        long now = System.currentTimeMillis();
+        sessions.entrySet().removeIf(e -> e.getValue().expiresAt <= now);
+        return sessions.size();
+    }
+
     public static boolean approve(String id, boolean writable, int minutes) {
+        if (disconnected) return false;
         PendingApproval pending = pendingApprovals.get(id);
         if (pending == null) return false;
         int duration = Math.max(1, Math.min(30, minutes));
@@ -83,6 +116,7 @@ public final class FileApi implements HttpServer.Handler {
     }
 
     public static boolean reject(String id) {
+        if (disconnected) return false;
         if (!pendingApprovals.containsKey(id)) return false;
         approvalResults.put(id, "rejected");
         return true;
@@ -121,6 +155,7 @@ public final class FileApi implements HttpServer.Handler {
 
     public FileApi(File root, String token, boolean readOnly, String deviceName, Assets assets,
                    Thumbnailer thumbs, ChangeListener listener) throws IOException {
+        resetServerAccess();
         this.root = root.getCanonicalFile();
         this.rootCanonical = this.root.getPath();
         this.token = token;
@@ -137,6 +172,10 @@ public final class FileApi implements HttpServer.Handler {
 
     @Override
     public void handle(HttpServer.Request req, HttpServer.Response res) throws Exception {
+        if (disconnected && req.path.equals("/api/approval/status")) {
+            res.json(403, "{\"status\":\"disconnected\"}");
+            return;
+        }
         if (req.path.equals("/api/approval/status")) {
             approvalStatus(req, res);
             return;
@@ -159,6 +198,11 @@ public final class FileApi implements HttpServer.Handler {
 
         if (p.equals("/") || p.equals("/index.html")) {
             res.header("Cache-Control", "no-store");
+            if (disconnected) {
+                res.send(403, "text/html; charset=utf-8",
+                        "<!doctype html><html lang=\"zh-Hant\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>已全部斷線</title><body style=\"font-family:system-ui,'Noto Sans TC',sans-serif;padding:2rem\"><h1>已全部斷線</h1><p>手機端已封鎖此伺服器的新連線。</p></body></html>".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
             if (!sessionAuthorized(req)) {
                 String pendingId = req.cookie(PENDING_COOKIE);
                 if (pendingId == null || !pendingApprovals.containsKey(pendingId)) {
@@ -224,6 +268,7 @@ public final class FileApi implements HttpServer.Handler {
     }
 
     private boolean sessionAuthorized(HttpServer.Request req) {
+        if (disconnected) return false;
         String id = req.cookie(SESSION_COOKIE);
         if (id == null) return false;
         Session session = sessions.get(id);
@@ -251,6 +296,10 @@ public final class FileApi implements HttpServer.Handler {
     }
 
     private void approvalStatus(HttpServer.Request req, HttpServer.Response res) throws Exception {
+        if (disconnected) {
+            res.json(403, "{\"status\":\"disconnected\"}");
+            return;
+        }
         String id = req.cookie(PENDING_COOKIE);
         if (id == null) {
             res.json(404, "{\"status\":\"not_found\"}");
