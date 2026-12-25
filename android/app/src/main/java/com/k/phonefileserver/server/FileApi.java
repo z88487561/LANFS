@@ -236,7 +236,7 @@ public final class FileApi implements HttpServer.Handler {
             res.header("Cache-Control", "no-store");
             switch (p) {
                 case "/api/info":
-                    info(res);
+                    info(req, res);
                     return;
                 case "/api/status":
                     transferStatus(res);
@@ -355,11 +355,11 @@ public final class FileApi implements HttpServer.Handler {
 
     // ------------------------------------------------------------------ info
 
-    private void info(HttpServer.Response res) throws IOException {
+    private void info(HttpServer.Request req, HttpServer.Response res) throws IOException {
         StringBuilder sb = new StringBuilder();
         sb.append("{\"app\":\"LANFS\",\"version\":\"").append(VERSION).append("\"");
         sb.append(",\"device\":").append(q(deviceName));
-        sb.append(",\"readOnly\":").append(readOnly);
+        sb.append(",\"readOnly\":").append(!sessionWritable(req));
         sb.append(",\"free\":").append(root.getFreeSpace());
         sb.append(",\"total\":").append(root.getTotalSpace());
         sb.append('}');
