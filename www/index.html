@@ -141,6 +141,7 @@
   var openQrUrls = {};
   var qrCache = {};
   var qrGenerating = {};
+  var approvalDrafts = {};
 
   var KIND = { hotspot: '可能是熱點', wifi: 'Wi-Fi', usb: 'USB 網路共享', ethernet: '有線網路', other: '其他網路' };
 
@@ -288,8 +289,13 @@
   function renderApprovals(items) {
     var card = $('approvalCard'), box = $('approvals');
     card.classList.toggle('hidden', !items.length);
+    var activeIds = {};
+    items.forEach(function (a) { activeIds[a.id] = true; });
+    Object.keys(approvalDrafts).forEach(function (id) { if (!activeIds[id]) delete approvalDrafts[id]; });
     box.textContent = '';
     items.forEach(function (a) {
+      var draft = approvalDrafts[a.id] || { writable: false, minutes: 10 };
+      approvalDrafts[a.id] = draft;
       var row = document.createElement('div'); row.className = 'approval-row';
       var info = document.createElement('div'); info.className = 'approval-info';
       info.textContent = a.address || '未知裝置';
@@ -297,9 +303,13 @@
       info.appendChild(ua);
       var options = document.createElement('div'); options.className = 'approval-options';
       var writable = document.createElement('input'); writable.type = 'checkbox';
+      writable.checked = !!draft.writable;
+      writable.addEventListener('change', function () { draft.writable = writable.checked; });
       var writableLabel = document.createElement('label'); writableLabel.appendChild(writable); writableLabel.appendChild(document.createTextNode('允許修改檔案'));
       options.appendChild(writableLabel);
-      var minutes = document.createElement('input'); minutes.type = 'number'; minutes.min = '1'; minutes.max = '30'; minutes.value = '10'; minutes.style.width = '4.5rem';
+      var minutes = document.createElement('input'); minutes.type = 'number'; minutes.min = '1'; minutes.max = '30'; minutes.value = String(draft.minutes || 10); minutes.style.width = '4.5rem';
+      minutes.addEventListener('change', function () { draft.minutes = parseInt(minutes.value, 10) || 10; });
+      minutes.addEventListener('input', function () { draft.minutes = parseInt(minutes.value, 10) || 10; });
       var approve = document.createElement('button'); approve.textContent = '核准';
       approve.addEventListener('click', function () {
         FileServer.approveConnection({ id: a.id, writable: writable.checked,
